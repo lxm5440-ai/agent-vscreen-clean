@@ -1455,6 +1455,10 @@ object BackgroundOperation {
         val focus0 = focusedNow()
         _state.update { it.copy(operating = true, action = describe.take(24)) }
         val tStart = SystemClock.elapsedRealtime()
+        // xl26: a launch takes the system focus (and closes the keyboard) on SDK33. Hand it back while the launch
+        // is still running, not about a second later when it has returned.
+        val fastGuard = if (freshPage && Build.VERSION.SDK_INT == 33 && focus0?.first == 0)
+            watchFocusDuring(focus0.second, d.displayId) else null
         try {
             val result = Control.withPlan(plan) {
                 // The entry check for what is not a touch or a key (moving tasks, parking): input checks itself again.
@@ -1475,6 +1479,8 @@ object BackgroundOperation {
             // already held it before this action (xl17 guard gave up then, keyboard
             // stayed stolen forever). Delayed rechecks catch late popup steals.
             val beforeTask = if (focus0?.first == 0) focus0.second else -1
+            // Keep the fast watch a little longer for windows that appear just after the launch returns.
+            fastGuard?.set(SystemClock.elapsedRealtime() + FAST_GUARD_TAIL_MS)
             runCatching { guardFocus(beforeTask, d.displayId) }
             for (delayMs in longArrayOf(350L, 1000L, 2500L, 5000L)) {
                 mainHandler.postDelayed({
@@ -1528,6 +1534,22 @@ object BackgroundOperation {
         } finally {
             focusRestoreInFlight.set(false)
         }
+    }
+
+    private const val FAST_GUARD_POLL_MS = 40L
+    private const val FAST_GUARD_TAIL_MS = 1_500L
+    private const val FAST_GUARD_MAX_MS = 40_000L
+
+    /** xl26: poll the focus until the returned deadline (elapsedRealtime) and give it back as soon as it moves. */
+    private fun watchFocusDuring(beforeTaskId: Int, displayId: Int): java.util.concurrent.atomic.AtomicLong {
+        val until = java.util.concurrent.atomic.AtomicLong(SystemClock.elapsedRealtime() + FAST_GUARD_MAX_MS)
+        Thread({
+            while (SystemClock.elapsedRealtime() < until.get()) {
+                runCatching { guardFocus(beforeTaskId, displayId) }
+                try { Thread.sleep(FAST_GUARD_POLL_MS) } catch (_: InterruptedException) { break }
+            }
+        }, "avs-focus-fast").apply { isDaemon = true }.start()
+        return until
     }
 
     @Volatile private var focusWatchdogRunning = false

@@ -229,7 +229,7 @@ object PublicWsBridge {
         sendText(
             JSONObject()
                 .put("type", "hello")
-                .put("version", "1.0-xl24")
+                .put("version", com.kilon.agentvscreen.BuildConfig.VERSION_NAME)
                 .put("ts", System.currentTimeMillis())
                 .toString()
         )

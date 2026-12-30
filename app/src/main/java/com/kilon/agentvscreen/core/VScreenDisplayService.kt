@@ -2039,10 +2039,14 @@ class VScreenDisplayService : Binder {
                 out += basic or TRUSTED or OWN_DISPLAY_GROUP or ALWAYS_UNLOCKED or TOUCH_FEEDBACK_DISABLED or OWN_FOCUS or DEVICE_DISPLAY_GROUP or STEAL_TOP_FOCUS_DISABLED
                 out += basic or TRUSTED or OWN_DISPLAY_GROUP or ALWAYS_UNLOCKED or TOUCH_FEEDBACK_DISABLED or OWN_FOCUS or DEVICE_DISPLAY_GROUP
             }
-            if (Build.VERSION.SDK_INT >= 33) {
-                // xl25 A/B: xl20 (OWN_DISPLAY_GROUP + ALWAYS_UNLOCKED) kept keyboard OK but went black (raw_lum=0).
-                // xl23/xl24 (neither flag) gave normal screen (raw_lum=246..252) but stole main-screen focus/keyboard.
-                // Split the two flags: keep OWN_DISPLAY_GROUP for display-group focus isolation, drop ALWAYS_UNLOCKED first.
+            if (Build.VERSION.SDK_INT == 33) {
+                // xl26: on One UI / Android 13 a virtual display with its own display group composes black
+                // (xl20 with ALWAYS_UNLOCKED and xl25 without it both did; xl23/xl24 without either did not).
+                // Neither flag is used, not even as a fallback. Focus is handed back by the guard in
+                // BackgroundOperation instead. Cost: this screen cannot be woken alone while the phone is locked.
+                out += basic or TRUSTED or TOUCH_FEEDBACK_DISABLED
+                out += basic or TRUSTED
+            } else if (Build.VERSION.SDK_INT >= 34) {
                 out += basic or TRUSTED or OWN_DISPLAY_GROUP or TOUCH_FEEDBACK_DISABLED
                 out += basic or TRUSTED or OWN_DISPLAY_GROUP
                 out += basic or TRUSTED or TOUCH_FEEDBACK_DISABLED
