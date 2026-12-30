@@ -1,1 +1,45 @@
-
+name: CI
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  AVS_BUILD_DIR: ${{ github.workspace }}/.avs-build
+jobs:
+  build:
+    name: Build release APK (arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch binary assets
+        run: |
+          base=https://raw.githubusercontent.com/kilolonion/agent-vscreen/main
+          for f in gradle/wrapper/gradle-wrapper.jar app/src/main/assets/vscreen-ocr/rec.onnx app/src/main/assets/vscreen-ocr/det.onnx app/src/main/assets/vscreen-ocr/selftest.png app/src/main/res/drawable-nodpi/guide_cf_route_type.webp app/src/main/res/drawable-nodpi/guide_cf_route_tab.webp app/src/main/res/drawable-nodpi/guide_cf_route_form.webp app/src/main/res/drawable-nodpi/guide_cf_not_routes.webp app/src/main/res/drawable-nodpi/guide_cf_install.webp; do mkdir -p "$(dirname "$f")"; curl -fsSL "$base/$f" -o "$f"; done
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: tsbridge/go.mod
+          cache-dependency-path: tsbridge/go.sum
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Build tsbridge (arm64)
+        run: ./tsbridge/build.sh
+      - name: Assemble release APK
+        run: |
+          mkdir -p "$AVS_BUILD_DIR/tmp" "$AVS_BUILD_DIR/logs"
+          ./gradlew --no-daemon --build-cache -PavsUnsignedRelease=true :app:assembleRelease
+      - name: Upload APK
+        uses: actions/upload-artifact@v5
+        with:
+          name: vscreen-release-apk
+          path: .avs-build/app/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
