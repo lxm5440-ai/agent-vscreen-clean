@@ -1451,7 +1451,7 @@ object BackgroundOperation {
         // the screen wakes it first, here, not only the ones that remembered to (act, look).
         awakeNote = VScreenAwake.ensure(d)?.let { d.displayId to it }
         // v27 IME guard: the system focus (and with it the keyboard) belongs to the user's screen.
-        val focus0 = if (!isRead && !describe.startsWith(tr(S.background_operation_relay))) focusedNow() else null
+        val focus0 = focusedNow()
         _state.update { it.copy(operating = true, action = describe.take(24)) }
         val tStart = SystemClock.elapsedRealtime()
         try {
@@ -1470,13 +1470,17 @@ object BackgroundOperation {
                 SystemClock.elapsedRealtime() - tStart, isRead), d.displayId, startedMs)
             throw e
         } finally {
-            if (focus0 != null) {
-                runCatching { guardFocus(focus0, d.displayId) }
-                // xl17: app/popup may grab focus after the action returns; recheck delayed.
-                for (delayMs in longArrayOf(350L, 1000L)) {
-                    mainHandler.postDelayed({ runCatching { guardFocus(focus0, d.displayId) } }, delayMs)
-                }
+            // xl18: ALWAYS hand focus back if the virtual display holds it, even if it
+            // already held it before this action (xl17 guard gave up then, keyboard
+            // stayed stolen forever). Delayed rechecks catch late popup steals.
+            val beforeTask = if (focus0?.first == 0) focus0.second else -1
+            runCatching { guardFocus(beforeTask, d.displayId) }
+            for (delayMs in longArrayOf(350L, 1000L, 2500L, 5000L)) {
+                mainHandler.postDelayed({
+                    Thread { runCatching { guardFocus(beforeTask, d.displayId) } }.start()
+                }, delayMs)
             }
+            startFocusWatchdog()
             mainHandler.postDelayed({ _state.update { if (it.ownerSessionId == sid) it.copy(operating = false) else it } }, 600)
         }
     }
@@ -1500,21 +1504,42 @@ object BackgroundOperation {
         if (VScreenRemoteDisplay.isConnected()) VScreenRemoteDisplay.focused().getOrNull()?.takeIf { it.first >= 0 } else null
 
     /** The action moved the focus from the main screen to [displayId]: hand it back to the task that had it. */
-    private fun guardFocus(before: Pair<Int, Int>, displayId: Int) {
-        if (before.first != 0 || before.second < 0) return
+    private fun guardFocus(beforeTaskId: Int, displayId: Int) {
+        if (_state.value.takeoverSessionId != null) return
         val now = focusedNow() ?: return
         if (now.first != displayId) return
         var ok = false
         // xl17: One UI sometimes re-steals focus right after the action; retry a few times.
         for (i in 0 until 3) {
             if (focusedNow()?.first == 0) { ok = true; break }
-            if (VScreenRemoteDisplay.restoreMainFocus(displayId, before.second).getOrNull() == true) {
+            if (VScreenRemoteDisplay.restoreMainFocus(displayId, beforeTaskId).getOrNull() == true) {
                 Thread.sleep(120)
                 if (focusedNow()?.first == 0) { ok = true; break }
             } else Thread.sleep(120)
         }
         if (ok) focusRestores++ else focusRestoreFailures++
         AppLogger.info(TAG, "ime guard: focus moved to display $displayId, restored=$ok")
+    }
+
+    @Volatile private var focusWatchdogRunning = false
+
+    /** xl18: while a background screen exists and no action is running, keep system
+     *  focus (and the keyboard) on the main screen. SDK33 has no OWN_FOCUS, so a
+     *  popup on the virtual display can steal focus minutes later; poll cheaply. */
+    private fun startFocusWatchdog() {
+        if (focusWatchdogRunning) return
+        focusWatchdogRunning = true
+        val tick = object : Runnable {
+            override fun run() {
+                val d = display
+                if (d == null || d.released) { focusWatchdogRunning = false; return }
+                if (!_state.value.operating && _state.value.takeoverSessionId == null) {
+                    Thread { runCatching { guardFocus(-1, d.displayId) } }.start()
+                }
+                mainHandler.postDelayed(this, 2000L)
+            }
+        }
+        mainHandler.postDelayed(tick, 2000L)
     }
 
     private fun waitWhileTakenOver(sessionId: String, isRead: Boolean, freshPage: Boolean) {

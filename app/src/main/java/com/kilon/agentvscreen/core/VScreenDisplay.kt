@@ -663,6 +663,36 @@ class VScreenDisplay private constructor(
         }, h)
     }
 
+    private var opaqueBuf: java.nio.ByteBuffer? = null
+
+    /** xl18: patch alpha to 0xFF in a copy of the plane BEFORE Bitmap sees it.
+     *  xl17 setHasAlpha(false) after copyPixelsFromBuffer was too late: GPU upload
+     *  un-premultiplies alpha=0 frames to black. Patching raw bytes keeps RGB. */
+    private fun copyPlane(img: android.media.Image, bmp: Bitmap, forceOpaque: Boolean) {
+        val plane = img.planes[0]
+        val buf = plane.buffer
+        if (!forceOpaque || plane.pixelStride != 4) {
+            buf.rewind(); bmp.copyPixelsFromBuffer(buf); buf.rewind(); return
+        }
+        val size = plane.rowStride * img.height
+        var ob = opaqueBuf
+        if (ob == null || ob.capacity() < size) {
+            ob = java.nio.ByteBuffer.allocateDirect(size)
+            opaqueBuf = ob
+        }
+        ob.clear(); ob.limit(size)
+        val dup = buf.duplicate(); dup.rewind(); dup.limit(minOf(size, dup.capacity()))
+        ob.put(dup)
+        for (y in 0 until img.height) {
+            var off = y * plane.rowStride + 3
+            val end = y * plane.rowStride + img.width * 4
+            while (off < end) { ob.put(off, 0xFF.toByte()); off += 4 }
+        }
+        ob.rewind()
+        bmp.copyPixelsFromBuffer(ob)
+        bmp.setHasAlpha(false)
+    }
+
     /** Pump thread only: copy [img]'s raw RGBA/RGBX plane into the reused pump-local [scratch] bitmap. */
     private fun copyToScratch(img: android.media.Image): Bitmap {
         val plane = img.planes[0]
@@ -673,12 +703,9 @@ class VScreenDisplay private constructor(
             sc = Bitmap.createBitmap(rowPx, img.height, Bitmap.Config.ARGB_8888)
             scratch = sc
         }
-        val buf = plane.buffer
-        buf.rewind()
-        sc.copyPixelsFromBuffer(buf)
-        buf.rewind()
-        if (shouldForceOpaque(img.format, rawHwFormat(img)) || alphaBroken) sc.setHasAlpha(false)
-        else sc.setHasAlpha(true)
+        val force = shouldForceOpaque(img.format, rawHwFormat(img)) || alphaBroken
+        copyPlane(img, sc, force)
+        if (!force) sc.setHasAlpha(true)
         return sc
     }
 
@@ -747,9 +774,7 @@ class VScreenDisplay private constructor(
             val usedPreCopied = preCopied != null && !preCopied.isRecycled
             val exactRaw: Bitmap = if (rowPx == img.width && turn == 0 && !usedPreCopied) {
                 Bitmap.createBitmap(img.width, img.height, Bitmap.Config.ARGB_8888).also {
-                    val buf = plane.buffer
-                    buf.rewind()
-                    it.copyPixelsFromBuffer(buf)
+                    copyPlane(img, it, forceOpaque)
                 }
             } else {
                 val src = if (usedPreCopied) preCopied!! else copyToScratch(img)

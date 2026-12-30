@@ -1142,7 +1142,7 @@ class VScreenDisplayService : Binder {
      * holds focus AND [mainTaskId] is already the visible top app root task on display 0.
      */
     private fun restoreMainFocus(fromDisplay: Int, mainTaskId: Int): Boolean {
-        if (fromDisplay <= android.view.Display.DEFAULT_DISPLAY || mainTaskId < 0) return false
+        if (fromDisplay <= android.view.Display.DEFAULT_DISPLAY) return false // xl18: mainTaskId -1 = current top main task
         val ours = synchronized(displays) { displays.containsKey(fromDisplay) }
         if (!ours) return false
         return runCatching {
@@ -1975,7 +1975,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 30
+        const val PROTOCOL = 31
         /** Shizuku's reserved "destroy user service" transaction. */
         const val DESTROY_CODE = 16777115
         private const val SHELL_PKG = "com.android.shell"
