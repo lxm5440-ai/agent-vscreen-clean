@@ -31,7 +31,7 @@ jobs:
           cache-dependency-path: tsbridge/go.sum
       - uses: gradle/actions/setup-gradle@v5
       - name: Build tsbridge (arm64)
-        run: ./tsbridge/build.sh
+        run: bash tsbridge/build.sh
       - name: Assemble release APK
         run: |
           mkdir -p "$AVS_BUILD_DIR/tmp" "$AVS_BUILD_DIR/logs"
