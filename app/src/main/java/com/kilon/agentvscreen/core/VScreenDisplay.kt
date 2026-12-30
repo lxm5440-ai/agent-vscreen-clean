@@ -526,6 +526,8 @@ class VScreenDisplay private constructor(
         private set
     @Volatile private var suppressedSinceVersion: Long = -1L
     @Volatile private var suppressedCount: Long = 0L
+    /** xl17: some ROMs (One UI) deliver RGBA frames with alpha=0 but valid RGB; once seen, treat as opaque. */
+    @Volatile private var alphaBroken: Boolean = false
 
     /** True when the display has not yet delivered a usable frame since launch or since the last all-zero suppression. */
     internal fun needsUsableRecovery(): Boolean = latestAllZero || latestRecord == null
@@ -557,7 +559,14 @@ class VScreenDisplay private constructor(
                 val plane0 = img.planes[0]
                 val imgFmt = img.format
                 val hwFmt = rawHwFormat(img)
-                val forceOpaque = shouldForceOpaque(imgFmt, hwFmt)
+                if (!alphaBroken) {
+                    val probe = runCatching { sampleRawPlane(plane0.buffer, img.width, img.height, plane0.rowStride, plane0.pixelStride) }.getOrNull()
+                    if (probe != null && probe.maxAlpha == 0 && probe.maxLum > 8) {
+                        alphaBroken = true
+                        AppLogger.warning(TAG, "xl17 alpha=0 with valid RGB on display $displayId; forcing opaque")
+                    }
+                }
+                val forceOpaque = shouldForceOpaque(imgFmt, hwFmt) || alphaBroken
                 val rawAllZero = !forceOpaque && runCatching {
                     isAllZeroRgba(plane0.buffer, img.width, img.height, plane0.rowStride, plane0.pixelStride)
                 }.getOrDefault(false)
@@ -668,7 +677,7 @@ class VScreenDisplay private constructor(
         buf.rewind()
         sc.copyPixelsFromBuffer(buf)
         buf.rewind()
-        if (shouldForceOpaque(img.format, rawHwFormat(img))) sc.setHasAlpha(false)
+        if (shouldForceOpaque(img.format, rawHwFormat(img)) || alphaBroken) sc.setHasAlpha(false)
         else sc.setHasAlpha(true)
         return sc
     }
@@ -720,7 +729,7 @@ class VScreenDisplay private constructor(
             val plane = img.planes[0]
             val imgFmt = img.format
             val hwFmt = rawHwFormat(img)
-            val forceOpaque = shouldForceOpaque(imgFmt, hwFmt)
+            val forceOpaque = shouldForceOpaque(imgFmt, hwFmt) || alphaBroken
             if (imgFmt != PixelFormat.RGBA_8888 || (hwFmt > 0 && hwFmt != android.hardware.HardwareBuffer.RGBA_8888)) {
                 val n = ++formatMismatchCount
                 if (n <= 5L || n % 50L == 0L) {

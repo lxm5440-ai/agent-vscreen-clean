@@ -417,7 +417,7 @@ internal object VScreenShell {
     }
 
     /** How long a tap's finger stays down. */
-    private const val TAP_MS = 60
+    private const val TAP_MS = 90 // xl17: some apps ignore ultra-short injected taps
 
     private fun injected(what: String, displayId: Int, r: Result<Boolean>, spanMs: Long = 0L): Outcome = run {
         // 1.3.0: the motion our own input causes is not the page moving by itself (see MotionTrack.action). Called

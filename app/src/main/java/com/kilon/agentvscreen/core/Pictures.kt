@@ -14,9 +14,9 @@ object Pictures {
     /** [side]: longest side in pixels (0 = the caller already sized it). */
     enum class Use(val side: Int, val quality: Int) {
         /** look --detail low | normal | high (and act's own picture, which is normal). */
-        LOOK_LOW(768, 60), LOOK(1280, 72), LOOK_HIGH(2400, 85),
+        LOOK_LOW(768, 60), LOOK(1024, 65) // xl17 speed, LOOK_HIGH(2400, 85),
         /** The copy of a picture that goes into a model context by itself (no one asked for it): see ImagePolicy. */
-        SENT(1024, 60),
+        SENT(896, 55),
         /** A picture shown to the user with a question. */
         ASK(1600, 85),
         /** A lesson's contact sheet, kept with the lesson. */

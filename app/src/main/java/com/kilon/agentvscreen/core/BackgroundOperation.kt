@@ -1498,7 +1498,15 @@ object BackgroundOperation {
         if (before.first != 0 || before.second < 0) return
         val now = focusedNow() ?: return
         if (now.first != displayId) return
-        val ok = VScreenRemoteDisplay.restoreMainFocus(displayId, before.second).getOrNull() == true && focusedNow()?.first == 0
+        var ok = false
+        // xl17: One UI sometimes re-steals focus right after the action; retry a few times.
+        for (i in 0 until 3) {
+            if (focusedNow()?.first == 0) { ok = true; break }
+            if (VScreenRemoteDisplay.restoreMainFocus(displayId, before.second).getOrNull() == true) {
+                Thread.sleep(120)
+                if (focusedNow()?.first == 0) { ok = true; break }
+            } else Thread.sleep(120)
+        }
         if (ok) focusRestores++ else focusRestoreFailures++
         AppLogger.info(TAG, "ime guard: focus moved to display $displayId, restored=$ok")
     }

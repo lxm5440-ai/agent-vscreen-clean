@@ -85,7 +85,7 @@ internal fun VScreenOffloadHandler.doLaunch(sid: String, pkg: String, orient: Bo
         }
         VScreenPerception.ensure(d)
         VScreenPerception.noteLaunch(d.displayId)
-        // xl6: wait for a still, non-blank picture at most 4 s (was 10 s): video apps never go
+        // xl6: wait for a still, non-blank picture at most 2.2 s (xl17, was 4 s): video apps never go
         // still, so launch always burned the full wait (25 s on device with report). The reply
         // shows the page either way; the model can wait/look if it is still loading.
         val t0 = SystemClock.elapsedRealtime()
@@ -93,9 +93,9 @@ internal fun VScreenOffloadHandler.doLaunch(sid: String, pkg: String, orient: Bo
         var w: WaitOut
         try {
             while (true) {
-                w = waitOn(d, p, 4_000L - (SystemClock.elapsedRealtime() - t0), null)
-                if (w.met == null || VScreenPerception.blankFor(d.displayId) == null || SystemClock.elapsedRealtime() - t0 >= 4_000L) break
-                Thread.sleep(300)
+                w = waitOn(d, p, 2_200L - (SystemClock.elapsedRealtime() - t0), null)
+                if (w.met == null || VScreenPerception.blankFor(d.displayId) == null || SystemClock.elapsedRealtime() - t0 >= 2_200L) break
+                Thread.sleep(100)
             }
         } finally { p.close() }
         val ms = SystemClock.elapsedRealtime() - t0

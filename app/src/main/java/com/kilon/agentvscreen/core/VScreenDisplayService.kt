@@ -1150,9 +1150,12 @@ class VScreenDisplayService : Binder {
             if (cur.first != fromDisplay) return@runCatching false
             val topMain = rootTasks().firstOrNull { it.displayId == android.view.Display.DEFAULT_DISPLAY && it.visible && it.type == 1 }
                 ?: return@runCatching false
-            if (topMain.children.none { it.first == mainTaskId }) return@runCatching false
+            // xl17: the user's main task may have changed since the action started; focus the
+            // current top main task instead of giving up (keyboard stayed stolen on One UI).
+            val target = if (topMain.children.any { it.first == mainTaskId }) mainTaskId
+                else topMain.children.lastOrNull()?.first ?: return@runCatching false
             val a = atmService()
-            a.javaClass.getMethod("setFocusedTask", Int::class.javaPrimitiveType).invoke(a, mainTaskId)
+            a.javaClass.getMethod("setFocusedTask", Int::class.javaPrimitiveType).invoke(a, target)
             true
         }.getOrDefault(false)
     }
@@ -1412,6 +1415,12 @@ class VScreenDisplayService : Binder {
             }
         }
         var held = 0
+        // xl17: a pure DOWN/UP with zero movement is ignored by some apps' popup buttons;
+        // one 1px MOVE mid-hold makes it look like a real finger without changing the target.
+        if (x1 == x2 && y1 == y2 && holdMs >= 40) {
+            Thread.sleep(minOf(30, holdMs / 2).toLong()); held += minOf(30, holdMs / 2)
+            if (live()) send(MotionEvent.ACTION_MOVE, x1 + 1f, y1 + 1f)
+        }
         while (held < holdMs && live()) {
             val step = minOf(16, holdMs - held)
             Thread.sleep(step.toLong()); held += step

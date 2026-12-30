@@ -45,7 +45,7 @@ internal object VScreenPaddleOcr {
     const val ENGINE = "pp-ocrv6 tiny-det + small-rec (fp16 weights, fp32 compute; on-device, onnxruntime)"
     private const val DIR = "vscreen-ocr"
     /** v41: 1280 (was 960) — small game text on a 2800-wide screen is lost at 960. */
-    private const val DET_LONG = 1280
+    private const val DET_LONG = 1120 // xl17 speed
     private const val DET_THRESH = 0.2f
     private const val BOX_THRESH = 0.45f
     private const val UNCLIP = 1.4f
@@ -142,7 +142,7 @@ internal object VScreenPaddleOcr {
     }
 
     /** 1.4.2: the longest one accurate reading may take before the caller falls back to ML Kit. */
-    internal const val TIMEOUT_MS = 15_000L
+    internal const val TIMEOUT_MS = 8_000L // xl17 speed
     /**
      * 1.4.2: the one reading slot. A caller takes it before a reader thread exists, and only that reader gives it back,
      * when it really ends (also after its caller gave up). So at most one reader thread and one frame copy exist,
@@ -150,7 +150,7 @@ internal object VScreenPaddleOcr {
      */
     private val slot = java.util.concurrent.Semaphore(1)
     @Volatile private var busySince = 0L
-    internal const val SLOT_WAIT_MS = 3_000L
+    internal const val SLOT_WAIT_MS = 1_000L // xl17 speed: fall back to ML Kit sooner
 
     /** A reading is running (maybe one its caller gave up on): it takes CPU from whatever reads the screen meanwhile. */
     fun busy(): Boolean = slot.availablePermits() == 0

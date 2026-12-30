@@ -60,7 +60,7 @@ internal object Loud {
     const val FORCED = "FORCED"
 
     /** Post-expectation quiet-observation window (ms), run only when no other loud reason holds. */
-    const val AFTER_MS = 800L
+    const val AFTER_MS = 500L // xl17 speed
     /** Minimum pictureEvents span share counted as a BEFORE/AFTER change. */
     const val CHANGE_RATIO = 0.02
 

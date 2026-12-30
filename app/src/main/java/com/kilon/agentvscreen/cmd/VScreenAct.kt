@@ -64,10 +64,10 @@ internal class Probe(
 ) {
     companion object {
         /** A settle wait after an action that changed nothing gives up waiting for a change after this long. */
-        const val GRACE_MS = 1_000L
-        const val CALM_MS = 1_500L
+        const val GRACE_MS = 700L // xl17 speed
+        const val CALM_MS = 1_000L // xl17 speed
         /** After a settle wait that saw no reaction, how much longer to look for a late one before saying "no change". */
-        const val LATE_MS = 1_500L
+        const val LATE_MS = 1_200L // xl17 speed
     }
     private val since = SystemClock.elapsedRealtime()
     /** Areas already playing before (video, carousel): not waited for, not read. */
@@ -584,7 +584,7 @@ internal class Probe(
                         val p = prev
                         if (p != null && cur != null && diff(p, cur, c) <= Change.Level.STILL.max) stillMs[i] = (stillMs[i] ?: 0L) + dt else stillMs[i] = 0L
                         val s = stillMs[i] ?: 0L
-                        if (!(waitingForChange && now - actionAt < GRACE_MS) && s >= 500L && now - since >= 300L) tr(S.vscreen_act_unchanged_for_ms, where(c), s) else null
+                        if (!(waitingForChange && now - actionAt < GRACE_MS) && s >= 350L && now - since >= 200L) tr(S.vscreen_act_unchanged_for_ms, where(c), s) else null
                     }
                     CondKind.STABLE -> {
                         // 1.2: "settled" is not "not one pixel moves". A page with a spinner, a blinking cursor, a
@@ -603,8 +603,8 @@ internal class Probe(
                         when {
                             // After an action: not settled before the app reacted (unless it never does: GRACE_MS).
                             waitingForChange && now - actionAt < GRACE_MS -> null
-                            s >= 500L && now - since >= 300L -> tr(S.vscreen_act_unchanged_for_ms, where(c), s)
-                            now - since >= 1_200L && q.size >= 5 && steady(q.map { it.second }) -> tr(S.vscreen_act_is_left_with_only_a, where(c), (q.maxOf { it.second } * 100).roundToInt().coerceAtLeast(1))
+                            s >= 350L && now - since >= 200L -> tr(S.vscreen_act_unchanged_for_ms, where(c), s)
+                            now - since >= 900L && q.size >= 5 && steady(q.map { it.second }) -> tr(S.vscreen_act_is_left_with_only_a, where(c), (q.maxOf { it.second } * 100).roundToInt().coerceAtLeast(1))
                             else -> null
                         }
                     }
@@ -1473,7 +1473,7 @@ internal fun VScreenOffloadHandler.runSegment(
                 it.isActionOrRepeatUntil = own
                 it.gesture = done1.gesture
             }
-            val maxMs = step.untilMs ?: if (step.until != null) Steps.UNTIL_DEFAULT_MS else 3_000L
+            val maxMs = step.untilMs ?: if (step.until != null) Steps.UNTIL_DEFAULT_MS else 1_800L // xl17 speed
             if (done1.miss != null) {
                 so.status = "missed"; so.code = done1.code ?: "STEP_MISSED"; so.text = "$label ${step.raw} → $fact"
                 recordMissed(
