@@ -2010,7 +2010,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 33
+        const val PROTOCOL = 34
         /** Shizuku's reserved "destroy user service" transaction. */
         const val DESTROY_CODE = 16777115
         private const val SHELL_PKG = "com.android.shell"
@@ -2040,13 +2040,14 @@ class VScreenDisplayService : Binder {
                 out += basic or TRUSTED or OWN_DISPLAY_GROUP or ALWAYS_UNLOCKED or TOUCH_FEEDBACK_DISABLED or OWN_FOCUS or DEVICE_DISPLAY_GROUP
             }
             if (Build.VERSION.SDK_INT >= 33) {
-                // xl23 A/B: Android 13 One UI can output pure black (raw_lum=0, rgba(00,00,00,FF)) with OWN_DISPLAY_GROUP/ALWAYS_UNLOCKED.
-                // Prefer TRUSTED without OWN_DISPLAY_GROUP/ALWAYS_UNLOCKED first; keep the richer group rungs as fallbacks.
+                // xl25 A/B: xl20 (OWN_DISPLAY_GROUP + ALWAYS_UNLOCKED) kept keyboard OK but went black (raw_lum=0).
+                // xl23/xl24 (neither flag) gave normal screen (raw_lum=246..252) but stole main-screen focus/keyboard.
+                // Split the two flags: keep OWN_DISPLAY_GROUP for display-group focus isolation, drop ALWAYS_UNLOCKED first.
+                out += basic or TRUSTED or OWN_DISPLAY_GROUP or TOUCH_FEEDBACK_DISABLED
+                out += basic or TRUSTED or OWN_DISPLAY_GROUP
                 out += basic or TRUSTED or TOUCH_FEEDBACK_DISABLED
                 out += basic or TRUSTED
-                out += basic or TRUSTED or OWN_DISPLAY_GROUP or TOUCH_FEEDBACK_DISABLED
                 out += basic or TRUSTED or OWN_DISPLAY_GROUP or ALWAYS_UNLOCKED or TOUCH_FEEDBACK_DISABLED
-                out += basic or TRUSTED or OWN_DISPLAY_GROUP
             }
             out += basic
             out += PUBLIC or OWN_CONTENT_ONLY
