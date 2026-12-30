@@ -211,7 +211,7 @@ internal object HttpCore {
     }
 
     /** 2.0.4-beta5: a reply at least this big is compressed for a client that takes gzip (smaller ones gain nothing). */
-    const val GZIP_MIN_BYTES = 1_024
+    const val GZIP_MIN_BYTES = 512
 
     /** The client takes gzip: `gzip` or `*` in Accept-Encoding with a q above 0. */
     fun acceptsGzip(acceptEncoding: String?): Boolean {
@@ -265,7 +265,7 @@ internal object HttpCore {
     }
 
     /** Write [r]; returns the bytes that went out (head and body). */
-    fun writeResponse(out0: OutputStream, r: ApiServer.Resp, versionHeader: String): Long {
+    fun writeResponse(out0: OutputStream, r: ApiServer.Resp, versionHeader: String, keepAlive: Boolean = false): Long {
         val out = Counting(out0)
         val reason = when (r.status) {
             200 -> "OK"
@@ -290,7 +290,10 @@ internal object HttpCore {
         val sb = StringBuilder("HTTP/1.1 ${r.status} $reason\r\nContent-Type: ${r.type}\r\n")
         if (r.stream == null) sb.append("Content-Length: ${r.body.size}\r\n")
         else sb.append("Transfer-Encoding: chunked\r\n")
-        sb.append("Connection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-VScreen-Version: $versionHeader\r\n")
+        val conn = if (keepAlive && r.stream == null) "keep-alive" else "close"
+        sb.append("Connection: $conn\r\n")
+        if (keepAlive && r.stream == null) sb.append("Keep-Alive: timeout=30, max=64\r\n")
+        sb.append("Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-VScreen-Version: $versionHeader\r\n")
         r.headers.forEach { (k, v) ->
             sb.append(k).append(": ").append(v.replace("\r", "").replace("\n", " ")).append("\r\n")
         }

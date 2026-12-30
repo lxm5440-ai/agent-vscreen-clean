@@ -1422,7 +1422,10 @@ internal fun VScreenOffloadHandler.runSegment(
         // 1.4.0-beta14 (test K1/K2: "nothing changed" after ctrl+a and typed keys that did change the words): an
         // editing key changes a few letters, too small to read as a change of the picture; it gets no such note.
         val editKey = step.kind == StepKind.KEY && step.text.orEmpty().let { k -> '+' in k || k.length == 1 || k == "del" || k == "forward_del" || k == "space" }
-        val before = if (step.until == null && !quick && step.kind != StepKind.TYPE && !editKey) d.latestFrame()?.let { VScreenPerception.small(it) } else null
+        val checkChange = step.until == null && !quick && step.kind != StepKind.TYPE && !editKey
+        val before = if (checkChange) d.latestFrame()?.let { VScreenPerception.small(it) } else null
+        val topBeforeChange = if (checkChange) runCatching { VScreenShell.topActivity(d.displayId) }.getOrNull() else null
+        val pageChangedBefore = if (checkChange) com.kilon.agentvscreen.host.VScreenAccessibilityService.pageChangedAt(d.displayId) else 0L
         try {
             val reachResultBefore = InputReach.probeResult(d.displayId)
             val reachBefore = reachResultBefore.reach
@@ -1594,6 +1597,18 @@ internal fun VScreenOffloadHandler.runSegment(
                         if (so.waitMet == true) so.metCondKind = late.settle?.metKind ?: CondKind.STABLE
                     }
                     late.stopped?.let { stoppedBy = it; stoppedAt = label; so.status = "stopped" }
+                }
+                // xl22: when the compositor outputs a black/flat frame (raw_lum=0), pixel diff is always same=true.
+                // Check top activity/window and a11y page-change timestamp before calling NO_CHANGE.
+                if (same == true) {
+                    val topAfterChange = runCatching { VScreenShell.topActivity(d.displayId) }.getOrNull()
+                    val pageChangedAfter = com.kilon.agentvscreen.host.VScreenAccessibilityService.pageChangedAt(d.displayId)
+                    val a11yMoved = (topAfterChange != null && topBeforeChange != null && topAfterChange != topBeforeChange) ||
+                        (pageChangedAfter > pageChangedBefore)
+                    if (a11yMoved) {
+                        same = false
+                        AppLogger.info("VScreenAct", "NO_CHANGE overridden by a11y/window change: top $topBeforeChange -> $topAfterChange, pageAt $pageChangedBefore -> $pageChangedAfter")
+                    }
                 }
                 if (same != null) so.changed = !same
                 // 1.4.2-beta6 (test: a menu with moving lines behind it swallowed a tap during its entry animation, and the

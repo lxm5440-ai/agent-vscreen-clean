@@ -307,6 +307,28 @@ class HostService : Service() {
     private var sleeperWatchdog: com.kilon.agentvscreen.core.LoopWatchdog.ExternalHandle? = null
     private var refusedBlocked = false
     @Volatile private var beatHandle: com.kilon.agentvscreen.core.LoopWatchdog.Handle? = null
+    @Volatile private var cpuWakeLock: android.os.PowerManager.WakeLock? = null
+    @Volatile private var wakeLockRenewAtMs = 0L
+
+    /** Keep CPU awake briefly while public/tailnet tunnel or a background screen is active (bounded 10 min lease). */
+    private fun ensureCpuWakeLock() {
+        val want = PublicAccess.enabled(this) || Tailnet.status.value.state == Tailnet.State.ON || BackgroundOperation.state.value.displayId != null
+        val wl = cpuWakeLock
+        if (!want) {
+            if (wl?.isHeld == true) runCatching { wl.release() }
+            return
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (wl?.isHeld == true && now - wakeLockRenewAtMs < 4 * 60_000L) return
+        runCatching {
+            val lock = wl ?: (getSystemService(android.os.PowerManager::class.java)
+                ?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "AgentVScreen:HostTunnel")
+                ?.apply { setReferenceCounted(false) }
+                ?.also { cpuWakeLock = it })
+            lock?.acquire(10 * 60_000L)
+            wakeLockRenewAtMs = now
+        }
+    }
 
     /** 2.0.0-beta2: periodic heartbeat to Gate off the main thread; stops when HostService is destroyed. */
     private fun startGateBeat() {
@@ -318,6 +340,7 @@ class HostService : Service() {
         ) { ctx ->
             while (ctx.active) {
                 ctx.beat()
+                ensureCpuWakeLock()
                 if (Privileged.isReady() && server?.usingGate == true) {
                     runCatching { com.kilon.agentvscreen.core.VScreenRemoteDisplay.gateBeat() }
                 }
@@ -404,6 +427,7 @@ class HostService : Service() {
         }
         running.value = false
         beatHandle?.stop(); beatHandle = null
+        runCatching { cpuWakeLock?.let { if (it.isHeld) it.release() } }; cpuWakeLock = null
         watch?.cancel(); sleeper?.cancel()
         watchWatchdog?.markStopped(); watchWatchdog = null
         sleeperWatchdog?.markStopped(); sleeperWatchdog = null

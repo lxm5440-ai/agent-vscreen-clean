@@ -134,50 +134,72 @@ class PublicServer(
     private fun serve(s: Socket) {
         s.use { sock ->
             runCatching {
-                sock.soTimeout = 5_000
+                sock.tcpNoDelay = true
+                sock.soTimeout = 15_000
                 if (gateInternal && !com.kilon.agentvscreen.core.GateSeal.answer(sock)) return
                 val inp = BufferedInputStream(sock.getInputStream())
                 val out = sock.getOutputStream()
-                synchronized(reading) { reading[sock] = Clock.monoMs() }
-                val req0 = try {
-                    HttpCore.readRequest(inp, sock)
-                } catch (e: HttpError) {
-                    HttpCore.writeResponse(out, ApiServer.Resp.err(e.status, e.code, e.message ?: e.code), apiServer.cliVersion())
-                    return
-                } catch (_: java.net.SocketTimeoutException) {
-                    quiet("pub-408") {
-                        HttpCore.writeResponse(
-                            out,
-                            ApiServer.Resp.err(408, "REQUEST_TIMEOUT", "the request did not arrive in time"),
-                            apiServer.cliVersion(),
-                        )
-                    }
-                    return
-                } finally {
-                    synchronized(reading) { reading.remove(sock) }
-                } ?: return
-                val req = if (cloudflareOrigin) fromCloudflare(req0) else req0
-                req.peer = sock.inetAddress
-                req.sock = sock
-                sock.soTimeout = 0
-                req.onConnection(listenerBudget) {
-                    val resp = try {
-                        route(req)
-                    } catch (t: Throwable) {
-                        AppLogger.error(TAG, "route ${req.path}", t)
-                        ApiServer.Resp.err(500, "INTERNAL_ERROR", tr(S.public_server_internal_server_error_please_retry))
-                    }
-                    try {
-                        // 2.0.4-beta5: every public reply leaves the phone through a tunnel.
-                        val wire = HttpCore.gzipFor(remote = true, acceptEncoding = req.headers["accept-encoding"], r = resp)
-                        val sent = HttpCore.writeResponse(out, wire, apiServer.cliVersion())
-                        WireStats.record(WireStats.Via.PUBLIC, resp.body.size.toLong().takeIf { resp.stream == null } ?: sent, sent,
-                            gzipped = wire !== resp, streamed = resp.stream != null)
+                var keepSeq = 0
+                val maxKeepAlive = 64
+                while (keepSeq < maxKeepAlive && !sock.isClosed) {
+                    keepSeq++
+                    sock.soTimeout = if (keepSeq == 1) 15_000 else 30_000
+                    synchronized(reading) { reading[sock] = Clock.monoMs() }
+                    val req0 = try {
+                        HttpCore.readRequest(inp, sock)
+                    } catch (e: HttpError) {
+                        HttpCore.writeResponse(out, ApiServer.Resp.err(e.status, e.code, e.message ?: e.code), apiServer.cliVersion())
+                        return
+                    } catch (_: java.net.SocketTimeoutException) {
+                        if (keepSeq == 1) {
+                            quiet("pub-408") {
+                                HttpCore.writeResponse(
+                                    out,
+                                    ApiServer.Resp.err(408, "REQUEST_TIMEOUT", "the request did not arrive in time"),
+                                    apiServer.cliVersion(),
+                                )
+                            }
+                        }
+                        return
                     } finally {
-                        // --hold and similar hooks run only after flushing/closing. They still occupy this worker.
-                        quiet("pub-response-close") { sock.close() }
-                        resp.afterSend?.let { quiet("pub-after-send") { it() } }
+                        synchronized(reading) { reading.remove(sock) }
+                    } ?: return
+                    val req = if (cloudflareOrigin) fromCloudflare(req0) else req0
+                    req.peer = sock.inetAddress
+                    req.sock = sock
+                    sock.soTimeout = 0
+                    val clientWantsClose = req.headers["connection"]?.equals("close", ignoreCase = true) == true
+                    var shouldContinue = false
+                    val tStart = Clock.monoMs()
+                    req.onConnection(listenerBudget) {
+                        val resp = try {
+                            route(req)
+                        } catch (t: Throwable) {
+                            AppLogger.error(TAG, "route ${req.path}", t)
+                            ApiServer.Resp.err(500, "INTERNAL_ERROR", tr(S.public_server_internal_server_error_please_retry))
+                        }
+                        val routeMs = Clock.monoMs() - tStart
+                        val canKeep = !clientWantsClose && resp.stream == null && resp.afterSend == null && keepSeq < maxKeepAlive
+                        try {
+                            // 2.0.4-beta5: every public reply leaves the phone through a tunnel.
+                            val wire = HttpCore.gzipFor(remote = true, acceptEncoding = req.headers["accept-encoding"], r = resp)
+                            val sent = HttpCore.writeResponse(out, wire, apiServer.cliVersion(), keepAlive = canKeep)
+                            val rawLen = resp.body.size.toLong().takeIf { resp.stream == null } ?: sent
+                            WireStats.record(WireStats.Via.PUBLIC, rawLen, sent,
+                                gzipped = wire !== resp, streamed = resp.stream != null)
+                            if (routeMs >= 1_500L || keepSeq == 1) {
+                                AppLogger.info(TAG, "pub ${req.method} ${req.path} ${resp.status} route=${routeMs}ms raw=${rawLen}B wire=${sent}B gzip=${wire !== resp} ka=$canKeep#$keepSeq")
+                            }
+                            shouldContinue = canKeep
+                        } finally {
+                            if (!canKeep) {
+                                // --hold and similar hooks run only after flushing/closing. They still occupy this worker.
+                                quiet("pub-response-close") { sock.close() }
+                                resp.afterSend?.let { quiet("pub-after-send") { it() } }
+                            }
+                        }
                     }
+                    if (!shouldContinue) return
                 }
             }.onFailure { if (it !is SocketException && it !is java.io.IOException) AppLogger.warning(TAG, "serve: ${it.message}") }
         }
