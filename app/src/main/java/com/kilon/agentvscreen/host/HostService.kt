@@ -193,6 +193,7 @@ class HostService : Service() {
         A11yHeal.maybeHeal(applicationContext, "service start")
         Tailnet.sync(applicationContext)
         PublicAccess.sync(applicationContext)
+        com.kilon.agentvscreen.api.PublicWsBridge.start(applicationContext, server)
         com.kilon.agentvscreen.core.VScreenPower.heal(applicationContext, "service start")
         // 1.4.0-beta2 / 2.0.0-beta2: read a known picture once per app versionCode with both OCR engines, with a
         // crash guard persisted in private prefs so cold wakes do not repeat it or enter a crash loop.
@@ -312,7 +313,7 @@ class HostService : Service() {
 
     /** Keep CPU awake briefly while public/tailnet tunnel or a background screen is active (bounded 10 min lease). */
     private fun ensureCpuWakeLock() {
-        val want = PublicAccess.enabled(this) || Tailnet.status.value.state == Tailnet.State.ON || BackgroundOperation.state.value.displayId != null
+        val want = server?.running == true || Tailnet.status.value.running || BackgroundOperation.state.value.displayId != null || com.kilon.agentvscreen.api.PublicWsBridge.isConfigured(this)
         val wl = cpuWakeLock
         if (!want) {
             if (wl?.isHeld == true) runCatching { wl.release() }
@@ -392,6 +393,7 @@ class HostService : Service() {
         Presence.start(applicationContext) // the overlay permission may have arrived since
         Tailnet.sync(applicationContext)
         PublicAccess.sync(applicationContext)
+        com.kilon.agentvscreen.api.PublicWsBridge.start(applicationContext, server)
         com.kilon.agentvscreen.core.VScreenPower.heal(applicationContext, "service restart")
         renotify()
         return START_STICKY
@@ -434,6 +436,7 @@ class HostService : Service() {
         val mode = ServiceControl.now(this)
         Tailnet.onServiceDestroyed(applicationContext, mode)
         PublicAccess.onServiceDestroyed(applicationContext)
+        com.kilon.agentvscreen.api.PublicWsBridge.stop()
         com.kilon.agentvscreen.host.quiet("HostService:167") { getSystemService(NotificationManager::class.java)?.cancel(STOP_NOTE_ID) }
         Overlay.detach()
         WaitingPill.detach()

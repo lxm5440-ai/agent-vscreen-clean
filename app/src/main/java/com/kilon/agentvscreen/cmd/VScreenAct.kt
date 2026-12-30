@@ -1,6 +1,7 @@
 package com.kilon.agentvscreen.cmd
 
 import com.kilon.agentvscreen.core.Clock
+import com.kilon.agentvscreen.host.AppLogger
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.trPair
 import com.kilon.agentvscreen.core.Change
