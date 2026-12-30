@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a11y_desc">Agent-VScreen only reads interface elements on the background (virtual) screen and writes into its text fields, so an agent can operate apps on that screen. It makes no gestures, turns on no touch exploration, and does not affect your other accessibility services.</string>
+</resources>
