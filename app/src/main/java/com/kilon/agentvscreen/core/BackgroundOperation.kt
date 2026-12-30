@@ -1205,6 +1205,7 @@ object BackgroundOperation {
             // Keyboard must never pop up on the user's screen for this display.
             val ime = runCatching { VScreenShell.hideImeOn(ctx(), d.displayId) }.getOrNull()
             if (ime != null && !ime.ok) AppLogger.warning(TAG, ime.message)
+            startFocusWatchdog()
             return d
         }
     }
@@ -1503,22 +1504,30 @@ object BackgroundOperation {
     private fun focusedNow(): Pair<Int, Int>? =
         if (VScreenRemoteDisplay.isConnected()) VScreenRemoteDisplay.focused().getOrNull()?.takeIf { it.first >= 0 } else null
 
+    private val focusRestoreInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
     /** The action moved the focus from the main screen to [displayId]: hand it back to the task that had it. */
     private fun guardFocus(beforeTaskId: Int, displayId: Int) {
         if (_state.value.takeoverSessionId != null) return
-        val now = focusedNow() ?: return
-        if (now.first != displayId) return
-        var ok = false
-        // xl17: One UI sometimes re-steals focus right after the action; retry a few times.
-        for (i in 0 until 3) {
-            if (focusedNow()?.first == 0) { ok = true; break }
-            if (VScreenRemoteDisplay.restoreMainFocus(displayId, beforeTaskId).getOrNull() == true) {
-                Thread.sleep(120)
+        if (!focusRestoreInFlight.compareAndSet(false, true)) return
+        try {
+            val now = focusedNow() ?: return
+            if (now.first != displayId) return
+            var ok = false
+            // xl19: One UI sometimes re-steals focus right after the action; retry with single-flight guard.
+            for (i in 0 until 3) {
                 if (focusedNow()?.first == 0) { ok = true; break }
-            } else Thread.sleep(120)
+                if (VScreenRemoteDisplay.restoreMainFocus(displayId, beforeTaskId).getOrNull() == true) {
+                    Thread.sleep(120)
+                    if (focusedNow()?.first == 0) { ok = true; break }
+                } else Thread.sleep(120)
+            }
+            if (ok) focusRestores++ else focusRestoreFailures++
+            val after = focusedNow()
+            AppLogger.info(TAG, "ime guard: focus moved to display $displayId (beforeTask=$beforeTaskId), restored=$ok, now=${after?.first}:${after?.second}")
+        } finally {
+            focusRestoreInFlight.set(false)
         }
-        if (ok) focusRestores++ else focusRestoreFailures++
-        AppLogger.info(TAG, "ime guard: focus moved to display $displayId, restored=$ok")
     }
 
     @Volatile private var focusWatchdogRunning = false

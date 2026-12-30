@@ -1142,21 +1142,50 @@ class VScreenDisplayService : Binder {
      * holds focus AND [mainTaskId] is already the visible top app root task on display 0.
      */
     private fun restoreMainFocus(fromDisplay: Int, mainTaskId: Int): Boolean {
-        if (fromDisplay <= android.view.Display.DEFAULT_DISPLAY) return false // xl18: mainTaskId -1 = current top main task
+        if (fromDisplay <= android.view.Display.DEFAULT_DISPLAY) return false // xl19: mainTaskId -1 = current top main task
         val ours = synchronized(displays) { displays.containsKey(fromDisplay) }
         if (!ours) return false
         return runCatching {
             val cur = focusedRoot() ?: return@runCatching false
             if (cur.first != fromDisplay) return@runCatching false
-            val topMain = rootTasks().firstOrNull { it.displayId == android.view.Display.DEFAULT_DISPLAY && it.visible && it.type == 1 }
-                ?: return@runCatching false
-            // xl17: the user's main task may have changed since the action started; focus the
-            // current top main task instead of giving up (keyboard stayed stolen on One UI).
-            val target = if (topMain.children.any { it.first == mainTaskId }) mainTaskId
-                else topMain.children.lastOrNull()?.first ?: return@runCatching false
+            val mainRoots = rootTasks().filter { it.displayId == android.view.Display.DEFAULT_DISPLAY && it.visible && it.children.isNotEmpty() }
+            // Prefer a visible standard app task (type == 1), otherwise fall back to Home/Recents/any visible root on display 0.
+            val topMain = mainRoots.firstOrNull { r -> r.children.any { it.first == mainTaskId } }
+                ?: mainRoots.firstOrNull { it.type == 1 }
+                ?: mainRoots.firstOrNull()
             val a = atmService()
-            a.javaClass.getMethod("setFocusedTask", Int::class.javaPrimitiveType).invoke(a, target)
-            true
+            var invoked = false
+            if (topMain != null) {
+                val target = if (topMain.children.any { it.first == mainTaskId }) mainTaskId
+                    else topMain.children.lastOrNull()?.first
+                if (target != null) {
+                    runCatching {
+                        a.javaClass.getMethod("setFocusedTask", Int::class.javaPrimitiveType).invoke(a, target)
+                        invoked = true
+                    }
+                }
+            }
+            if (focusedRoot()?.first == fromDisplay) {
+                runCatching {
+                    a.javaClass.getMethod("focusTopTask", Int::class.javaPrimitiveType)
+                        .invoke(a, android.view.Display.DEFAULT_DISPLAY)
+                    invoked = true
+                }
+            }
+            if (focusedRoot()?.first == fromDisplay) {
+                runCatching {
+                    val sm = Class.forName("android.os.ServiceManager")
+                    val binder = sm.getMethod("getService", String::class.java).invoke(null, "window")
+                    if (binder != null) {
+                        val wm = Class.forName("android.view.IWindowManager\$Stub")
+                            .getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)
+                        wm?.javaClass?.getMethod("setFocusedDisplay", Int::class.javaPrimitiveType)
+                            ?.invoke(wm, android.view.Display.DEFAULT_DISPLAY)
+                        invoked = true
+                    }
+                }
+            }
+            invoked
         }.getOrDefault(false)
     }
 

@@ -599,6 +599,8 @@ class VScreenDisplay private constructor(
                         hostSecure = com.kilon.agentvscreen.ui.Surface.anySecureHostVisible,
                         hostHideOverlays = com.kilon.agentvscreen.ui.Surface.hostHideOverlays,
                         previewLongSide = previewLongSide,
+                        centerHex = "rgba(00,00,00,00)",
+                        alphaBroken = alphaBroken,
                     )
                     lastProbe = probe
                     if (!wasAllZero) {
@@ -730,10 +732,13 @@ class VScreenDisplay private constructor(
         val hostSecure: Boolean,
         val hostHideOverlays: Boolean,
         val previewLongSide: Int,
+        val centerHex: String = "",
+        val alphaBroken: Boolean = false,
     ) {
         fun line(): String =
             "v=$version fmt=${formatName(imgFormat)}(hw=${formatName(hwFormat)}) ${width}x$height ps=$pixelStride rs=$rowStride " +
-                "preCopied=$preCopied all_zero=$allZero raw_a=$rawMinAlpha..$rawMaxAlpha raw_lum=$rawMinLum..$rawMaxLum raw_flat=$rawUniform " +
+                "preCopied=$preCopied all_zero=$allZero raw_center=$centerHex alpha_broken=$alphaBroken " +
+                "raw_a=$rawMinAlpha..$rawMaxAlpha raw_lum=$rawMinLum..$rawMaxLum raw_flat=$rawUniform " +
                 "exact_flat=$exactUniform host=$hostPane(S=${if (hostSecure) 1 else 0},H=${if (hostHideOverlays) 1 else 0}) " +
                 "preview_px=$previewLongSide"
     }
@@ -772,6 +777,7 @@ class VScreenDisplay private constructor(
             val rowPx = plane.rowStride / plane.pixelStride
             val turn = bufferTurn
             val usedPreCopied = preCopied != null && !preCopied.isRecycled
+            val patchedInCopy = forceOpaque && plane.pixelStride == 4
             val exactRaw: Bitmap = if (rowPx == img.width && turn == 0 && !usedPreCopied) {
                 Bitmap.createBitmap(img.width, img.height, Bitmap.Config.ARGB_8888).also {
                     copyPlane(img, it, forceOpaque)
@@ -785,7 +791,8 @@ class VScreenDisplay private constructor(
                     Bitmap.createBitmap(src, 0, 0, img.width, img.height, m, false)
                 }
             }
-            val exact: Bitmap = if (forceOpaque) forceBitmapOpaque(exactRaw).also { if (it !== exactRaw) exactRaw.recycle() } else exactRaw
+            // xl19: avoid redundant full-frame getPixels/setPixels when copyPlane already patched raw alpha bytes to 0xFF.
+            val exact: Bitmap = if (forceOpaque && !patchedInCopy) forceBitmapOpaque(exactRaw).also { if (it !== exactRaw) exactRaw.recycle() } else exactRaw
             // The old bitmap is NOT recycled: a preview frame may still be
             // drawing it. Letting the GC reclaim it is the safe choice.
             val newVer: Long
@@ -820,6 +827,8 @@ class VScreenDisplay private constructor(
                     hostSecure = com.kilon.agentvscreen.ui.Surface.anySecureHostVisible,
                     hostHideOverlays = com.kilon.agentvscreen.ui.Surface.hostHideOverlays,
                     previewLongSide = previewLongSide,
+                    centerHex = rawSample.centerHex,
+                    alphaBroken = alphaBroken,
                 )
                 lastProbe = probe
                 // Event-driven logging ONLY on all-zero or flat-state transitions (zero per-frame spam).
