@@ -35,7 +35,7 @@ jobs:
       - name: Assemble release APK
         run: |
           mkdir -p "$AVS_BUILD_DIR/tmp" "$AVS_BUILD_DIR/logs"
-          ./gradlew --no-daemon --build-cache -PavsUnsignedRelease=true :app:assembleRelease
+          bash gradlew --no-daemon --build-cache -PavsUnsignedRelease=true :app:assembleRelease
       - name: Upload APK
         uses: actions/upload-artifact@v5
         with:
