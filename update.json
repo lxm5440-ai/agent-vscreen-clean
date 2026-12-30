@@ -1,0 +1,23 @@
+{
+  "app": "副屏 Agent-VScreen",
+  "package": "com.kilon.agentvscreen",
+  "versionName": "1.0-xl10",
+  "versionCode": 131,
+  "apkUrl": "https://github.com/lxm5440-ai/agent-vscreen/releases/download/v1.0-xl10/fuping-v1.0-xl10-signed.apk",
+  "apkSha256": "c616c7e827d47476674760f2140236bba890ee892b7ffb252464cc8886caa2bc",
+  "apkSize": 36099034,
+  "signingCertDn": "CN=Operit2 Fork, O=lxm5440-ai, C=CN",
+  "signingCertSha256": "e282e4fc82909a4e4fa493e6d5ef02c77d6783734cb5c560076ceb2fb1e795e8",
+  "install": "覆盖安装，不要卸载",
+  "delta": {
+    "fromVersionName": "1.0-xl9",
+    "fromVersionCode": 130,
+    "fromSha256": "757706b507b4cfc119a09f96e37152e4e59ce16b464c775804f9e1994bcaff65",
+    "patchUrl": "https://github.com/lxm5440-ai/agent-vscreen/releases/download/v1.0-xl10/fuping-xl9-to-xl10.patch",
+    "patchSha256": "3cd9afdb2e6549fbfab24037268f2b92d9463010afe97a661c4bb79728b02591",
+    "patchSize": 79083,
+    "format": "bsdiff4",
+    "resultSha256": "c616c7e827d47476674760f2140236bba890ee892b7ffb252464cc8886caa2bc"
+  },
+  "notes": "与AP对齐：超时/结果不明先look确认不重做防重复执行，连续步骤合并act用until核对"
+}
