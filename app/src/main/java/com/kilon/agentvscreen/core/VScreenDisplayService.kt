@@ -1162,15 +1162,17 @@ class VScreenDisplayService : Binder {
                     runCatching {
                         a.javaClass.getMethod("setFocusedTask", Int::class.javaPrimitiveType).invoke(a, target)
                         invoked = true
-                    }
+                    }.onFailure { System.err.println("vscreen-service: setFocusedTask($target) failed: ${it.javaClass.simpleName}: ${it.message}") }
                 }
+            } else {
+                System.err.println("vscreen-service: restoreMainFocus found no visible root on display 0")
             }
             if (focusedRoot()?.first == fromDisplay) {
                 runCatching {
                     a.javaClass.getMethod("focusTopTask", Int::class.javaPrimitiveType)
                         .invoke(a, android.view.Display.DEFAULT_DISPLAY)
                     invoked = true
-                }
+                }.onFailure { System.err.println("vscreen-service: focusTopTask(0) failed: ${it.javaClass.simpleName}: ${it.message}") }
             }
             if (focusedRoot()?.first == fromDisplay) {
                 runCatching {
@@ -1183,7 +1185,11 @@ class VScreenDisplayService : Binder {
                             ?.invoke(wm, android.view.Display.DEFAULT_DISPLAY)
                         invoked = true
                     }
-                }
+                }.onFailure { System.err.println("vscreen-service: setFocusedDisplay(0) failed: ${it.javaClass.simpleName}: ${it.message}") }
+            }
+            val after = focusedRoot()
+            if (after?.first == fromDisplay) {
+                System.err.println("vscreen-service: restoreMainFocus still on display $fromDisplay (invoked=$invoked, after=${after.first}:${after.second})")
             }
             invoked
         }.getOrDefault(false)
@@ -2004,7 +2010,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 31
+        const val PROTOCOL = 32
         /** Shizuku's reserved "destroy user service" transaction. */
         const val DESTROY_CODE = 16777115
         private const val SHELL_PKG = "com.android.shell"
