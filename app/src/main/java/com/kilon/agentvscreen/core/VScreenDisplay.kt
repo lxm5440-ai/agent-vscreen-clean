@@ -561,7 +561,7 @@ class VScreenDisplay private constructor(
                 val hwFmt = rawHwFormat(img)
                 if (!alphaBroken) {
                     val probe = runCatching { sampleRawPlane(plane0.buffer, img.width, img.height, plane0.rowStride, plane0.pixelStride) }.getOrNull()
-                    if (probe != null && probe.maxAlpha == 0 && probe.maxLum > 8) {
+                    if (probe != null && probe.maxAlpha == 0 && probe.maxLum > 0) {
                         alphaBroken = true
                         AppLogger.warning(TAG, "xl17 alpha=0 with valid RGB on display $displayId; forcing opaque")
                     }
@@ -1395,7 +1395,10 @@ class VScreenDisplay private constructor(
 
         /** Ensure an ARGB_8888 Bitmap backed by an RGBX_8888 plane has alpha 0xFF so white-canvas draws stay visible. */
         internal fun forceBitmapOpaque(bmp: Bitmap): Bitmap {
+            // xl17: alpha=0 premultiplied getPixels returns black; mark opaque BEFORE reading pixels.
+            runCatching { bmp.setHasAlpha(false) }
             val out = if (bmp.isMutable) bmp else bmp.copy(Bitmap.Config.ARGB_8888, true)
+            runCatching { out.setHasAlpha(false) }
             val w = out.width; val h = out.height
             if (w <= 0 || h <= 0) return out
             val row = IntArray(w)

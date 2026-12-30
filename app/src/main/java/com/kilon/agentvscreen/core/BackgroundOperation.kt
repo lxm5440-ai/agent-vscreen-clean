@@ -1470,7 +1470,13 @@ object BackgroundOperation {
                 SystemClock.elapsedRealtime() - tStart, isRead), d.displayId, startedMs)
             throw e
         } finally {
-            if (focus0 != null) runCatching { guardFocus(focus0, d.displayId) }
+            if (focus0 != null) {
+                runCatching { guardFocus(focus0, d.displayId) }
+                // xl17: app/popup may grab focus after the action returns; recheck delayed.
+                for (delayMs in longArrayOf(350L, 1000L)) {
+                    mainHandler.postDelayed({ runCatching { guardFocus(focus0, d.displayId) } }, delayMs)
+                }
+            }
             mainHandler.postDelayed({ _state.update { if (it.ownerSessionId == sid) it.copy(operating = false) else it } }, 600)
         }
     }
