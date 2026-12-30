@@ -1034,12 +1034,18 @@ class VScreenDisplay private constructor(
     fun reattachSurface(hard: Boolean): Boolean { synchronized(surfaceLock) {
         if (released || parked) return false
         val ok = if (shellOwned) {
-            val detached = !hard || VScreenRemoteDisplay.park(displayId).isSuccess
+            val detached = if (hard) {
+                VScreenRemoteDisplay.park(displayId).isSuccess.also {
+                    // xl21: give SurfaceFlinger a moment to actually tear down the old producer before reattaching.
+                    if (it) runCatching { Thread.sleep(150L) }
+                }
+            } else true
             // Never leave the screen without its surface, also when the detach went wrong half way.
             VScreenRemoteDisplay.setSurface(displayId, reader.surface).isSuccess && detached
         } else runCatching {
             val vd = virtualDisplay ?: return false
             vd.surface = null
+            runCatching { Thread.sleep(150L) }
             vd.surface = reader.surface
             true
         }.getOrDefault(false)

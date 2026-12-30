@@ -641,12 +641,22 @@ object VScreenPerception {
         e.tries++; e.lastTryAtMs = now
         PictureFeed.reattaches++
         val verBefore = d.version
-        val ok = runCatching { d.reattachSurface(hard = false) }
-            .onFailure { AppLogger.warning(TAG, "picture feed reattach: ${it.message}") }
+        // xl21: passing the same ImageReader surface back (reattachSurface(hard=false)) is a no-op on One UI/Android 13.
+        // Try #1 swaps to a brand-new ImageReader producer without pausing the app; tries #2+ escalate to hard detach + fresh reader.
+        val mode = if (e.tries == 1) "swap" else "hard+swap"
+        val ok = runCatching {
+            if (e.tries == 1) {
+                d.swapReaderSurface()
+            } else {
+                val hardOk = d.reattachSurface(hard = true)
+                d.swapReaderSurface() || hardOk
+            }
+        }
+            .onFailure { AppLogger.warning(TAG, "picture feed reattach ($mode): ${it.message}") }
             .getOrDefault(false)
         w.lastReattachOk = ok
         w.lastReattachVersion = verBefore
-        AppLogger.info(TAG, "picture feed soft reattach #${e.tries} on display ${d.displayId}: ok=$ok ver_before=$verBefore ver_now=${d.version} has_pending=${d.hasPendingFrame}")
+        AppLogger.info(TAG, "picture feed $mode #${e.tries} on display ${d.displayId}: ok=$ok ver_before=$verBefore ver_now=${d.version} has_pending=${d.hasPendingFrame}")
     }
 
     private fun finish(w: Watcher) {
