@@ -451,7 +451,10 @@ fun DiagPage() {
     LaunchedEffect(open) {
         if (!open) log = ""
         else AppLogger.revision.collect {
-            log = withContext(Dispatchers.IO) { AppLogger.tail(80) }
+            log = withContext(Dispatchers.IO) {
+                com.kilon.agentvscreen.host.EventLog.counts() + "\n" +
+                    com.kilon.agentvscreen.host.EventLog.tail(200) + "\n-- app log --\n" + AppLogger.tail(80)
+            }
             delay(750)
         }
     }
@@ -543,6 +546,39 @@ fun DiagPage() {
                                 ),
                             )
                         }
+                    }
+                },
+            )
+            ArrowPreference(
+                title = "导出完整日志包（黑屏/焦点/输入法/连接/重连/崩溃）",
+                summary = "带时间戳，可复制或分享发给排查的人",
+                startAction = { SettingsIconBadge(Icons.Outlined.Share) },
+                onClick = {
+                    scope.launch {
+                        val pkg = withContext(Dispatchers.IO) {
+                            redacted(com.kilon.agentvscreen.host.EventLog.exportPackage())
+                        }
+                        runCatching {
+                            ctx.startActivity(
+                                android.content.Intent.createChooser(
+                                    android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                                        .putExtra(android.content.Intent.EXTRA_SUBJECT, "Agent-VScreen 完整日志包")
+                                        .putExtra(android.content.Intent.EXTRA_TEXT, pkg),
+                                    "导出完整日志包",
+                                ),
+                            )
+                        }.onFailure { host.copy("完整日志包", pkg) }
+                    }
+                },
+            )
+            ArrowPreference(
+                title = "复制完整日志包",
+                startAction = { SettingsIconBadge(Icons.Outlined.ContentCopy) },
+                onClick = {
+                    scope.launch {
+                        host.copy("完整日志包", withContext(Dispatchers.IO) {
+                            redacted(com.kilon.agentvscreen.host.EventLog.exportPackage())
+                        })
                     }
                 },
             )

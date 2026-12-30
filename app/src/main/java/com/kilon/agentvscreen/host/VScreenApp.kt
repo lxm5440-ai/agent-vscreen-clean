@@ -15,6 +15,7 @@ class VScreenApp : Application() {
             runCatching { BackgroundOperation.state.value.ownerSessionId?.let { BackgroundOperation.previewDisplayFor(it) }?.let { it.width to it.height } }.getOrNull()
         }
         AppLogger.init(this)
+        EventLog.init(this)
         ThermalGuard.init(this)
         AppFront.init(this)
         ExitInfo.init(this)

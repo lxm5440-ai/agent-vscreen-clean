@@ -215,6 +215,10 @@ internal fun diagReport(context: android.content.Context, request: DiagRequest =
             brief = sw.take(5).joinToString("\n") { (t, e) -> swLine(t, e) }.ifEmpty { null },
             topics = watchdogTopics)
     }
+    out += DiagSection("events", "event log (frame/focus/ime/conn/reconnect/crash)",
+        full = com.kilon.agentvscreen.host.EventLog.counts() + "\n" +
+            LogDigest.scrub(com.kilon.agentvscreen.host.EventLog.tail(400)).ifBlank { "(none)" },
+        brief = com.kilon.agentvscreen.host.EventLog.counts())
     if (request.topic == null) {
         val last = log.lines().takeLast(150).joinToString("\n")
         out += DiagSection("log", tr(S.vscreen_diag_app_log_last_150_lines), LogDigest.scrub(last), brief = null)

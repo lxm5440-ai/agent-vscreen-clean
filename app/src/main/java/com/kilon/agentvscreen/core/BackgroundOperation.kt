@@ -1205,6 +1205,7 @@ object BackgroundOperation {
             // Keyboard must never pop up on the user's screen for this display.
             val ime = runCatching { VScreenShell.hideImeOn(ctx(), d.displayId) }.getOrNull()
             if (ime != null && !ime.ok) AppLogger.warning(TAG, ime.message)
+            com.kilon.agentvscreen.host.EventLog.ime("hideIme display=${d.displayId} ok=${ime?.ok} ${ime?.message ?: ""}")
             startFocusWatchdog()
             return d
         }
@@ -1531,6 +1532,8 @@ object BackgroundOperation {
             if (ok) focusRestores++ else focusRestoreFailures++
             val after = focusedNow()
             AppLogger.info(TAG, "ime guard: focus moved to display $displayId (beforeTask=$beforeTaskId), restored=$ok, now=${after?.first}:${after?.second}")
+            com.kilon.agentvscreen.host.EventLog.focus("steal display=$displayId beforeTask=$beforeTaskId restored=$ok now=${after?.first}:${after?.second} restores=$focusRestores failures=$focusRestoreFailures")
+            com.kilon.agentvscreen.host.EventLog.ime("guard display=$displayId restored=$ok keyboardOnMain=${after?.first == 0}")
         } finally {
             focusRestoreInFlight.set(false)
         }

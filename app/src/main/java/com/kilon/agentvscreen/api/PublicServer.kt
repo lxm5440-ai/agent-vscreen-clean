@@ -187,6 +187,9 @@ class PublicServer(
                             val rawLen = resp.body.size.toLong().takeIf { resp.stream == null } ?: sent
                             WireStats.record(WireStats.Via.PUBLIC, rawLen, sent,
                                 gzipped = wire !== resp, streamed = resp.stream != null)
+                            if (routeMs >= 1_500L || resp.status >= 400) {
+                                com.kilon.agentvscreen.host.EventLog.conn("pub ${req.method} ${req.path} status=${resp.status} routeMs=$routeMs raw=${rawLen}B wire=${sent}B ka=$canKeep#$keepSeq" + if (routeMs >= 10_000L) " TIMEOUT-RISK" else "")
+                            }
                             if (routeMs >= 1_500L || keepSeq == 1) {
                                 AppLogger.info(TAG, "pub ${req.method} ${req.path} ${resp.status} route=${routeMs}ms raw=${rawLen}B wire=${sent}B gzip=${wire !== resp} ka=$canKeep#$keepSeq")
                             }

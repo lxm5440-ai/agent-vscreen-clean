@@ -617,6 +617,7 @@ object VScreenPerception {
                 if (ep.tries > 0) {
                     PictureFeed.recoveries++
                     AppLogger.info(TAG, "picture feed on display ${d.displayId} is back after ${ep.tries} reconnect(s)")
+                    com.kilon.agentvscreen.host.EventLog.reconnect("picture display=${d.displayId} back tries=${ep.tries}")
                 }
                 w.stuck = null
             }
@@ -635,6 +636,7 @@ object VScreenPerception {
         val e = ep ?: PictureFeed.Episode(w.blankSince).also {
             w.stuck = it
             AppLogger.warning(TAG, "picture feed on display ${d.displayId} looks dead: flat for ${now - w.blankSince} ms, accessibility reads ${w.a11yWhileBlank} texts")
+            com.kilon.agentvscreen.host.EventLog.frame("picture dead display=${d.displayId} flatMs=${now - w.blankSince} a11yTexts=${w.a11yWhileBlank}")
         }
         if (d.parked || d.released || d.colorFastMode) return
         if (PictureFeed.next(e.tries, now - e.lastTryAtMs, silent = d.shellOwned) != PictureFeed.Step.SOFT) return

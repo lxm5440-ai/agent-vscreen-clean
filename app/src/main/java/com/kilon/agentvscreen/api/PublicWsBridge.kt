@@ -156,6 +156,7 @@ object PublicWsBridge {
             state = "reconnecting"
             reconnects++
             AppLogger.info(TAG, "ws reconnect #$reconnects in ${backoffMs}ms")
+            com.kilon.agentvscreen.host.EventLog.reconnect("ws #$reconnects in ${backoffMs}ms livedMs=$livedMs error=$lastError")
             try {
                 Thread.sleep(backoffMs)
             } catch (_: InterruptedException) {
@@ -224,6 +225,7 @@ object PublicWsBridge {
         lastError = null
         state = "connected"
         AppLogger.info(TAG, "ws connected to $host:$port$path")
+        com.kilon.agentvscreen.host.EventLog.conn("ws connected host=$host port=$port reconnects=$reconnects")
 
         // Send initial hello frame so relay marks this device online immediately
         sendText(
@@ -247,6 +249,7 @@ object PublicWsBridge {
                 val idleMs = SystemClock.elapsedRealtime() - lastRxAtMs
                 if (idleMs > READ_TIMEOUT_MS) {
                     AppLogger.warning(TAG, "ws heartbeat timeout (idle=${idleMs}ms), forcing reconnect")
+                    com.kilon.agentvscreen.host.EventLog.conn("ws heartbeat TIMEOUT idleMs=$idleMs rttMs=$lastRttMs")
                     runCatching { sock.close() }
                     break
                 }

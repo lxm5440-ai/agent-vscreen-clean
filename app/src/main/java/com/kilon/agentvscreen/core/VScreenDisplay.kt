@@ -607,6 +607,8 @@ class VScreenDisplay private constructor(
                         wasAllZero = true
                         wasExactFlat = true
                         AppLogger.info(TAG, "frame probe transition on display $displayId: ${probe.line()}")
+                    com.kilon.agentvscreen.host.EventLog.frame(
+                        "display=$displayId allZero=$allZero exactFlat=$exactFlat lum=${probe.rawMinLum}..${probe.rawMaxLum} alpha=${probe.rawMinAlpha}..${probe.rawMaxAlpha} center=${probe.centerHex} ${probe.line()}")
                     }
                     com.kilon.agentvscreen.host.quiet("VScreenDisplay:zero-close") { img.close() }
                     synchronized(frameSignal) { frameSignal.notifyAll() }

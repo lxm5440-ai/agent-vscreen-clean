@@ -58,6 +58,7 @@ object CrashStore {
             .take(18)
             .joinToString("\n") { LogDigest.scrub(it) }
             .take(1_800)
+        runCatching { EventLog.init(c); EventLog.crash("thread=$threadName $summary\n$trace") }
         runCatching {
             c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putLong(K_AT, nowMs)
