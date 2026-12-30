@@ -1,0 +1,27 @@
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+keystore/
+keystore.properties
+*.jks
+*.keystore
+*.apk
+*.aab
+.idea/
+*.iml
+.DS_Store
+# Built from tsbridge/ by tsbridge/build.sh (needs Go)
+app/src/main/jniLibs/arm64-v8a/libtsbridge.so
+app/src/main/jniLibs/x86_64/libtsbridge.so
+app/src/main/jniLibs/arm64-v8a/libtsnode.so
+__pycache__/
+# CI build outputs
+.avs-build/
+
+# AOCI agent host integration (machine-bound; do not commit)
+.mcp.json
+.mcp.json.backup.*
+app/src/main/jniLibs/arm64-v8a/libcloudflared.so
+app/src/main/jniLibs/x86_64/libcloudflared.so
