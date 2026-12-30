@@ -32,8 +32,8 @@ internal enum class Detail(val key: String, val use: com.kilon.agentvscreen.core
     val nowSide: Int get() = use.side
     companion object {
         fun of(args: OffloadArgs): Detail = args.get("detail")?.let { v -> entries.firstOrNull { it.key == v.lowercase() }
-            ?: NORMAL } // xl8: 坏 detail 丢弃用默认，不报错
-            ?: if (args.hasFlag("big")) HIGH else NORMAL
+            ?: LOW } // xl23: 默认低清省传输，显式传 normal/high 再升档
+            ?: if (args.hasFlag("big")) HIGH else LOW
     }
 }
 
@@ -101,8 +101,12 @@ private fun VScreenOffloadHandler.lookNow(sid: String?, args: OffloadArgs): Nati
         // xl6: look must return words, not only a picture — a text model (or a client that drops
         // images / truncates) otherwise cannot judge the page and loops. State header first.
         val snap = snapshot(d)
-        val frame = snap.frame ?: freshFrameOf(d)
-        val ref = picture(s, d, frame, null, "look", emptyList(), detail, marks)
+        val readable = snap.els.filter { !it.placeholder && it.text.isNotBlank() }.distinctBy { it.text }.take(40)
+        // xl23: default to slim a11y text+coords; attach low-res image only on demand (--pic/--detail/--marks/--big) or when <3 texts exist.
+        val wantPic = args.hasFlag("pic") || args.hasFlag("image") || args.hasFlag("big") ||
+            args.get("detail") != null || args.get("marks") != null || readable.size < 3
+        val frame = if (wantPic) (snap.frame ?: freshFrameOf(d)) else null
+        val ref = if (wantPic && frame != null) picture(s, d, frame, null, "look", emptyList(), detail, marks) else null
         val hint = if (ref == null) null else KeptRecall.lookHint(
             s, VScreenShell.topPackage(d.displayId), d.displayId, Clock.monoMs(), VScreenPerception.mask(d.displayId)?.mostly == true,
         )
@@ -113,11 +117,16 @@ private fun VScreenOffloadHandler.lookNow(sid: String?, args: OffloadArgs): Nati
             pkg?.let { com.kilon.agentvscreen.core.VScreenKnowledge.label(it) ?: it },
             null,
         ).let { v -> v.copy(header = v.header + " " + PageState.step(s, "look", pkg, System.currentTimeMillis())) }
-        val words = snap.els.filter { !it.placeholder && it.text.isNotBlank() }
-            .distinctBy { it.text }.take(40)
-            .joinToString("\n") { (if (it.clickable) "[可点] " else "") + ScreenText.clean(it.text, maxLen = 60) }
-        val body = verdict.header + "\n" + tr(S.vscreen_look_the_screen_now, detail.key) +
-            (ref ?: tr(S.vscreen_look_not_saved)) +
+        val words = readable.joinToString("\n") { el ->
+            val clean = ScreenText.clean(el.text, maxLen = 60)
+            if (el.clickable) "[可点](${el.box.centerX()},${el.box.centerY()}) $clean" else clean
+        }
+        val picLine = when {
+            ref != null -> tr(S.vscreen_look_the_screen_now, detail.key) + ref
+            !wantPic -> "【画面】已省略（默认瘦身无障碍树+坐标；要看低清图加 --pic）"
+            else -> tr(S.vscreen_look_the_screen_now, detail.key) + tr(S.vscreen_look_not_saved)
+        }
+        val body = verdict.header + "\n" + picLine +
             (if (words.isEmpty()) "\n（没读到文字）" else "\n【屏幕文字】\n$words") +
             hint?.let { "\n$it" }.orEmpty()
         NativeOffloadResult(0, body.trimEnd() + "\n", "OK",

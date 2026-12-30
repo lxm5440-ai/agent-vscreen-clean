@@ -2010,7 +2010,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 32
+        const val PROTOCOL = 33
         /** Shizuku's reserved "destroy user service" transaction. */
         const val DESTROY_CODE = 16777115
         private const val SHELL_PKG = "com.android.shell"
@@ -2040,13 +2040,13 @@ class VScreenDisplayService : Binder {
                 out += basic or TRUSTED or OWN_DISPLAY_GROUP or ALWAYS_UNLOCKED or TOUCH_FEEDBACK_DISABLED or OWN_FOCUS or DEVICE_DISPLAY_GROUP
             }
             if (Build.VERSION.SDK_INT >= 33) {
-                out += basic or TRUSTED or OWN_DISPLAY_GROUP or ALWAYS_UNLOCKED or TOUCH_FEEDBACK_DISABLED
-                // 2.0.0 (issue #48, HyperOS): its own display group is what lets the screen stay awake while the phone
-                // sleeps. ALWAYS_UNLOCKED needs its own permission (ADD_ALWAYS_UNLOCKED_DISPLAY) that some ROMs withhold
-                // from the shell; before, losing it also dropped the own group. Keep the group as long as possible.
-                out += basic or TRUSTED or OWN_DISPLAY_GROUP or TOUCH_FEEDBACK_DISABLED
-                out += basic or TRUSTED or OWN_DISPLAY_GROUP
+                // xl23 A/B: Android 13 One UI can output pure black (raw_lum=0, rgba(00,00,00,FF)) with OWN_DISPLAY_GROUP/ALWAYS_UNLOCKED.
+                // Prefer TRUSTED without OWN_DISPLAY_GROUP/ALWAYS_UNLOCKED first; keep the richer group rungs as fallbacks.
+                out += basic or TRUSTED or TOUCH_FEEDBACK_DISABLED
                 out += basic or TRUSTED
+                out += basic or TRUSTED or OWN_DISPLAY_GROUP or TOUCH_FEEDBACK_DISABLED
+                out += basic or TRUSTED or OWN_DISPLAY_GROUP or ALWAYS_UNLOCKED or TOUCH_FEEDBACK_DISABLED
+                out += basic or TRUSTED or OWN_DISPLAY_GROUP
             }
             out += basic
             out += PUBLIC or OWN_CONTENT_ONLY

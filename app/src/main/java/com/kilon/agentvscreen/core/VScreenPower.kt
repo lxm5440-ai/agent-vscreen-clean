@@ -138,6 +138,7 @@ internal object VScreenPower {
         "honor", "huawei" -> tr(S.vscreen_power_phone_manager_app_launch_agent)
         "xiaomi", "redmi" -> tr(S.vscreen_power_settings_apps_manage_apps_agent)
         "vivo", "iqoo" -> tr(S.vscreen_power_i_manager_app_manager_permissions)
+        "samsung" -> "设置 → 应用程序 → 副屏/Shizuku → 电池 → 不受限制；设置 → 设备维护 → 电池 → 后台使用限制 → 从不休眠的应用程序 添加这两项；最近任务界面锁定卡片"
         "oppo", "oneplus", "realme" -> tr(S.vscreen_power_settings_battery_app_battery_management)
         else -> tr(S.vscreen_power_settings_apps_agent_vscreen_battery)
     }

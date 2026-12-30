@@ -31,8 +31,8 @@ internal object Mcp {
     private fun shortDesc(name: String, fallback: String): String {
         val d = when (name) {
             "launch" -> "例: args=红果短剧。打开应用到副屏并返回界面，名字不全可模糊匹配"
-            "act" -> "例: args=tap 福利; wait text:签到。点按/滑动/输入；不带 args=看屏；look 不要写进步骤"
-            "look" -> "例: 不带 args。看副屏当前界面（截图+文字），读屏就用这个"
+            "act" -> "例: args=tap 搜索; type 关键词; key enter; wait text:结果。建议用分号一次打包 3-5 步减少公网往返；不带 args=看屏；look 不要写进步骤"
+            "look" -> "例: 不带 args。默认只回瘦身无障碍树（文字+可点坐标，省流量提速）；确实要看低清截图时传 --pic（或 --detail normal/high）"
             "done" -> "例: 不带 args。任务做完发这个，副屏闲置关掉省电"
             "apps" -> "例: args=红果。查已装应用，找不准名字时先查"
             "ask" -> "例: args=哪个是签到按钮？让用户在手机上指认/回答"
@@ -239,9 +239,9 @@ internal object Mcp {
         // xl/AP: 结果文本前 6000 字含结论+元素清单；图片说明自带在文本里；总回复 <2MB（图片在下面按预算截）
         if (text.length > 6000) {
             val nowAt = text.indexOf("[Now]").takeIf { it >= 0 } ?: text.indexOf("【现在】").takeIf { it >= 0 } ?: -1
-            text = if (nowAt in 1..4000) text.take(6000) + "\n…(后面省略，需要细节用 vscreen_look)"
+            text = if (nowAt in 1..3000) text.take(4000) + "\n…(后面省略，需要细节用 vscreen_look)"
             else if (nowAt > 0) text.take(2000) + "\n…\n" + text.substring(nowAt).take(3800) + "\n…(省略，需要细节用 vscreen_look)"
-            else text.take(6000) + "\n…(后面省略，需要细节用 vscreen_look)"
+            else text.take(4000) + "\n…(后面省略，需要细节用 vscreen_look)"
         }
         val retryable = res.exitCode != 0 && res.codeOrDefault in RETRYABLE
         if (retryable) text = "未完成，可调整重试：${res.codeOrDefault}。下一步：先 vscreen_look 看当前屏幕，换写法/换找法再试，不要原样重试。\n" + text
