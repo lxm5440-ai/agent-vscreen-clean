@@ -1114,7 +1114,14 @@ object BackgroundOperation {
             // connection (the user's stop is undone by turning the service back on; a lost Shizuku may be back). Before,
             // a connection the user had stopped once needed `vscreen fix not_connected` even after the service was
             // turned on again, and `launch` failed with NOT_CONNECTED although the guide says it builds the screen.
-            val after = connect()
+            var after = connect()
+            if (after.connection != Connection.READY) {
+                // xl31: one forced reconnect retry (stale UserService / DISCONNECTED after idle) before failing;
+                // launch must self-heal instead of reporting needs_explicit_reconnect to the model.
+                AppLogger.info(TAG, "xl31 reconnect retry after ${after.connectionError}")
+                runCatching { Thread.sleep(800L) }
+                after = connect(force = true)
+            }
             if (after.connection != Connection.READY) {
                 throw ActionError("NOT_CONNECTED", tr(S.background_operation_background_connection_failed_it_will, after.connectionError))
             }

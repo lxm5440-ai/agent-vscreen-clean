@@ -31,7 +31,7 @@ internal object Mcp {
     private fun shortDesc(name: String, fallback: String): String {
         val d = when (name) {
             "launch" -> "例: args=红果短剧。打开应用到副屏并返回界面，名字不全可模糊匹配"
-            "act" -> "例: args=tap 搜索; type 关键词; key enter; wait text:结果。建议用分号一次打包 3-5 步减少公网往返；不带 args=看屏；look 不要写进步骤"
+            "act" -> "例: args=findtap 签到（滚动查找并点，一次往返）; 或 tap 搜索; type 关键词; key enter。分号打包3-5步；不带args=看屏"
             "look" -> "例: 不带 args。默认只回瘦身无障碍树（文字+可点坐标，省流量提速）；确实要看低清截图时传 --pic（或 --detail normal/high）"
             "done" -> "例: 不带 args。任务做完发这个，副屏闲置关掉省电"
             "apps" -> "例: args=红果。查已装应用，找不准名字时先查"
@@ -236,6 +236,7 @@ internal object Mcp {
             content.put(JSONObject().put("type", "image").put("mimeType", "image/jpeg").put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)))
         }
         var text = ShotStore.IN_TEXT.replace(res.output) { attachment[it.groupValues[1]] ?: ImagePolicy.leftOut() }
+        if (res.exitCode == 0) text = ReceiptDiff.compress(session, text) // xl31: delta receipt when screen barely changed
         // xl/AP: 结果文本前 6000 字含结论+元素清单；图片说明自带在文本里；总回复 <2MB（图片在下面按预算截）
         if (text.length > 6000) {
             val nowAt = text.indexOf("[Now]").takeIf { it >= 0 } ?: text.indexOf("【现在】").takeIf { it >= 0 } ?: -1

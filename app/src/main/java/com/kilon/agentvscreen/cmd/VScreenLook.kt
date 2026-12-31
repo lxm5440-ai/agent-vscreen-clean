@@ -126,7 +126,7 @@ private fun VScreenOffloadHandler.lookNow(sid: String?, args: OffloadArgs): Nati
             !wantPic -> "【画面】已省略（默认瘦身无障碍树+坐标；要看低清图加 --pic）"
             else -> tr(S.vscreen_look_the_screen_now, detail.key) + tr(S.vscreen_look_not_saved)
         }
-        val body = verdict.header + "\n" + picLine +
+        val body = (if (args.hasFlag("full")) "【全文】" else "") + verdict.header + "\n" + picLine +
             (if (words.isEmpty()) "\n（没读到文字）" else "\n【屏幕文字】\n$words") +
             hint?.let { "\n$it" }.orEmpty()
         NativeOffloadResult(0, body.trimEnd() + "\n", "OK",

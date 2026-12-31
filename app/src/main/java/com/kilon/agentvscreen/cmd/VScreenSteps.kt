@@ -228,8 +228,20 @@ internal object Steps {
         return out
     }
 
+    /** xl31 batch: `findtap <text>` / `找点 <text>` = scroll-find until text, then tap it, one act round-trip.
+     *  `find <text>` alone only scrolls until it appears. Expansion reuses repeat/until/tap, no new executor. */
+    internal fun expandBatch(parts: List<String>): List<String> = parts.flatMap { part ->
+        val m = Regex("^(?i)(findtap|find|找点|找并点|查找)\\s+(.+)$").matchEntire(part.trim())
+        if (m == null) listOf(part) else {
+            val verb = m.groupValues[1].lowercase(); val target = m.groupValues[2].trim().trim('"','“','”')
+            if (target.isEmpty()) listOf(part)
+            else if (verb in setOf("find","查找")) listOf("repeat { scroll down } until text:$target")
+            else listOf("repeat { scroll down } until text:$target", "tap $target")
+        }
+    }
+
     fun parseAll(body: String, tolerant: Boolean = false): List<Step> {
-        val parts = split(body)
+        val parts = expandBatch(split(body))
         if (parts.size > MAX_STEPS) throw ActionError("INVALID_STEP", tr(S.vscreen_steps_a_stretch_has_at_most, MAX_STEPS, parts.size))
         // xl tolerant (act): one unrecognised step must not kill the whole stretch. It becomes a checkpoint:
         // earlier steps run, then the screen comes back with what to fix, and the agent retries differently.
