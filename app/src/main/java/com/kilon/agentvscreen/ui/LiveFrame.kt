@@ -76,6 +76,14 @@ fun VScreenLiveFrame(sessionId: String, modifier: Modifier = Modifier, subtitles
             withContext(Dispatchers.IO) { runCatching { display.awaitUsableFrame(700L) } }
         }
     }
+    // xl27: after each action, hand the display a fresh surface once (the app is not paused) so it composes again,
+    // and the window ends on the current page even if the last change never produced a frame.
+    LaunchedEffect(display, st.operating) {
+        if (!st.operating) {
+            delay(500)
+            withContext(Dispatchers.IO) { runCatching { display.swapReaderSurface() } }
+        }
+    }
     // Recompose on each new frame while this composable is on screen.
     val shown = display.previewVersion.collectAsState().value
     val preview = remember(display, shown) { display.previewFrame() }

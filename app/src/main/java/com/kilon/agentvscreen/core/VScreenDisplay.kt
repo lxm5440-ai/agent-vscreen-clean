@@ -319,6 +319,13 @@ class VScreenDisplay private constructor(
      * enough for a model to decide on the middle of a page change.
      */
     private var pendingTapped = true
+    /**
+     * xl27: a frame converted for the agent inside the viewer's rate limit was never drawn for the viewer; when it was
+     * the last one (the screen went still) the window stayed on an older page. Draw it once the limit opens.
+     */
+    private val trailPreview = Runnable {
+        if (!released && previewLongSide > 0) latest?.let { paintPreview(it, it.width, it.height, 0) }
+    }
     private val showPending = Runnable {
         val p = pending ?: return@Runnable
         if (released || (pendingGen != activeReaderGen && pendingGen != swapCandidateGen)) return@Runnable
@@ -615,6 +622,7 @@ class VScreenDisplay private constructor(
                     return@setOnImageAvailableListener
                 }
                 val tapWait = tapFrame(img, last = false)
+                h.removeCallbacks(trailPreview) // xl27: a newer frame supersedes the one still to be drawn
                 if (colorWatches.isNotEmpty()) sampleColors(img, now)
                 if (colorFastMode && latestRaw != null) {
                     val previewBefore = _previewVersion.value
@@ -658,6 +666,9 @@ class VScreenDisplay private constructor(
                 h.removeCallbacks(flushPending)
                 dropHeld()
                 convert(img, now, preCopied = copiedScratch)
+                if (!previewed && previewIntervalMs != Long.MAX_VALUE) {
+                    h.postDelayed(trailPreview, previewWaitMs(SystemClock.elapsedRealtime() - lastPreviewMs, previewIntervalMs))
+                }
             } catch (vm: VirtualMachineError) {
                 throw vm
             } catch (t: Throwable) {
@@ -1288,6 +1299,7 @@ class VScreenDisplay private constructor(
         takeColorFastRecordFrame()?.first?.recycle()
         h?.removeCallbacks(flushPending)
         h?.removeCallbacks(showPending)
+        h?.removeCallbacks(trailPreview)
         h?.removeCallbacks(refreshPreview)
         h?.removeCallbacks(trimPreview)
         synchronized(frameSignal) { frameSignal.notifyAll() }
