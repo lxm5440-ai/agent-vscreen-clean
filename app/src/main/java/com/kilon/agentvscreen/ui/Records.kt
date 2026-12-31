@@ -536,16 +536,28 @@ fun DiagPage() {
                 startAction = { SettingsIconBadge(Icons.Outlined.Share) },
                 onClick = {
                     collectDiagnostics { report ->
+                        // xl28: a file, not EXTRA_TEXT: a long report overflowed the intent and nothing happened.
                         runCatching {
-                            ctx.startActivity(
-                                android.content.Intent.createChooser(
-                                    android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                                        .putExtra(android.content.Intent.EXTRA_SUBJECT, tr(S.records_agent_vscreen_diagnostics))
-                                        .putExtra(android.content.Intent.EXTRA_TEXT, redacted(report)),
-                                    tr(S.records_send_diagnostics),
-                                ),
-                            )
-                        }
+                            val dir = java.io.File(ctx.cacheDir, "share").apply { mkdirs() }
+                            val file = java.io.File(dir, "vscreen-log-${System.currentTimeMillis()}.txt")
+                            val text = buildString {
+                                appendLine(report)
+                                for (name in listOf("agent-vscreen.log", "agent-vscreen.1.log")) {
+                                    val log = java.io.File(java.io.File(ctx.filesDir, "logs"), name)
+                                    if (log.isFile) { appendLine("\n===== $name ====="); appendLine(log.readText()) }
+                                }
+                                appendLine("\n===== virtual display windows =====")
+                                appendLine(com.kilon.agentvscreen.host.VScreenAccessibilityService.getInstance()?.windowDump() ?: "accessibility off")
+                            }
+                            file.writeText(redacted(text))
+                            val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
+                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(android.content.Intent.EXTRA_SUBJECT, tr(S.records_agent_vscreen_diagnostics))
+                                .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            send.clipData = android.content.ClipData.newRawUri("log", uri)
+                            ctx.startActivity(android.content.Intent.createChooser(send, tr(S.records_send_diagnostics)))
+                        }.onFailure { com.kilon.agentvscreen.host.AppLogger.warning("Records", "log export failed: ${it.message}") }
                     }
                 },
             )

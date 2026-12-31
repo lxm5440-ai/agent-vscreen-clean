@@ -149,6 +149,20 @@ class VScreenAccessibilityService : AccessibilityService() {
         return out
     }
 
+    /** xl28: every window on our screens, for the exported log (which popup is on top, and whose it is). */
+    fun windowDump(): String = runCatching {
+        buildString {
+            val all = windowsOnAllDisplays
+            for (i in 0 until all.size()) {
+                if (all.keyAt(i) <= android.view.Display.DEFAULT_DISPLAY) continue
+                for (w in all.valueAt(i)) {
+                    val r = android.graphics.Rect().also { w.getBoundsInScreen(it) }
+                    appendLine("display=${all.keyAt(i)} type=${w.type} layer=${w.layer} focused=${w.isFocused} pkg=${w.root?.packageName} bounds=${r.toShortString()}")
+                }
+            }
+        }
+    }.getOrElse { "unavailable: ${it.message}" }
+
     fun setNodeText(node: AccessibilityNodeInfo, text: String): Boolean {
         if (!verifyNodeForAction(node, "ACTION_SET_TEXT")) return false
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }

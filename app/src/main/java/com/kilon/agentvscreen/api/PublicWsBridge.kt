@@ -55,7 +55,7 @@ object PublicWsBridge {
     private const val MAX_FRAME_BYTES = 4 * 1024 * 1024
 
     private val running = AtomicBoolean(false)
-    private val workerPool = Executors.newFixedThreadPool(4) { r ->
+    private val workerPool = Executors.newFixedThreadPool(12) { r ->
         Thread(r, "avs-ws-rpc").apply { isDaemon = true }
     }
     private val rng = SecureRandom()
@@ -65,6 +65,53 @@ object PublicWsBridge {
     @Volatile private var currentSocket: Socket? = null
     @Volatile private var currentOut: OutputStream? = null
     @Volatile private var lastRxAtMs: Long = 0L
+
+    // xl28: reconnect at once on a network change, and keep replies that could not be sent for the next connection.
+    @Volatile private var kicked = false
+    private var netCallback: android.net.ConnectivityManager.NetworkCallback? = null
+    private var netManager: android.net.ConnectivityManager? = null
+    private val outbox = java.util.concurrent.ConcurrentLinkedQueue<Pair<Long, String>>()
+
+    private fun watchNetwork(ctx: Context) {
+        runCatching {
+            val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+            val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+                private var last: android.net.Network? = null
+                override fun onAvailable(network: android.net.Network) {
+                    val old = last
+                    last = network
+                    if (old != null && old != network) kick("network changed")
+                }
+                override fun onLost(network: android.net.Network) { if (network == last) kick("network lost") }
+            }
+            cm.registerDefaultNetworkCallback(cb)
+            netManager = cm
+            netCallback = cb
+        }.onFailure { AppLogger.warning(TAG, "network watch unavailable: ${it.message}") }
+    }
+
+    private fun kick(why: String) {
+        if (!running.get()) return
+        AppLogger.info(TAG, "ws $why, reconnecting now")
+        kicked = true
+        // Off the main thread: closing a TLS socket writes to the network.
+        Thread { runCatching { currentSocket?.close() }; loopThread?.interrupt() }.start()
+    }
+
+    private fun deliver(text: String) {
+        runCatching { sendText(text) }.onFailure {
+            while (outbox.size >= 32) outbox.poll()
+            outbox.add(SystemClock.elapsedRealtime() to text)
+            AppLogger.warning(TAG, "ws reply held for the next connection: ${it.message}")
+        }
+    }
+
+    private fun flushOutbox() {
+        repeat(outbox.size) {
+            val (at, text) = outbox.poll() ?: return
+            if (SystemClock.elapsedRealtime() - at < 60_000L) deliver(text)
+        }
+    }
 
     @Volatile var state: String = "stopped"
         private set
@@ -101,6 +148,7 @@ object PublicWsBridge {
         val t = Thread({ runLoop(appCtx, api) }, "avs-ws-loop").apply { isDaemon = true }
         loopThread = t
         t.start()
+        watchNetwork(appCtx)
         AppLogger.info(TAG, "ws bridge started -> ${relayUrl(appCtx)}")
     }
 
@@ -108,6 +156,9 @@ object PublicWsBridge {
     fun stop() {
         if (!running.getAndSet(false)) return
         state = "stopped"
+        netCallback?.let { cb -> runCatching { netManager?.unregisterNetworkCallback(cb) } }
+        netCallback = null
+        outbox.clear()
         runCatching { currentSocket?.close() }
         currentSocket = null
         currentOut = null
@@ -162,7 +213,8 @@ object PublicWsBridge {
             } catch (_: InterruptedException) {
                 if (!running.get()) break
             }
-            backoffMs = (backoffMs * 2L).coerceAtMost(MAX_BACKOFF_MS)
+            backoffMs = if (kicked) 1_000L else (backoffMs * 2L).coerceAtMost(MAX_BACKOFF_MS)
+            kicked = false
         }
         state = "stopped"
     }
@@ -235,6 +287,8 @@ object PublicWsBridge {
                 .put("ts", System.currentTimeMillis())
                 .toString()
         )
+
+        flushOutbox()
 
         // Dedicated 20s Ping heartbeat thread scoped to this socket
         val pingAlive = AtomicBoolean(true)
@@ -324,7 +378,7 @@ object PublicWsBridge {
                     .put("type", resp.type)
                     .put("body", String(resp.body, StandardCharsets.UTF_8))
                     .put("ms", ms)
-                sendText(reply.toString())
+                deliver(reply.toString())
                 if (ms >= 1_500L) AppLogger.info(TAG, "ws rpc $id $method $target -> ${resp.status} (${ms}ms, ${resp.body.size}B)")
             } catch (t: Throwable) {
                 val err = JSONObject()
@@ -333,7 +387,7 @@ object PublicWsBridge {
                     .put("type", "application/json")
                     .put("body", JSONObject().put("error", t.message ?: "internal").toString())
                     .put("ms", Clock.monoMs() - t0)
-                runCatching { sendText(err.toString()) }
+                runCatching { deliver(err.toString()) }
             }
         }
     }
