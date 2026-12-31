@@ -2719,7 +2719,9 @@ private fun VScreenOffloadHandler.doAction(
                 val px = (minOf(dd.width, dd.height) * 0.015).toInt().coerceAtLeast(2)
                 val a = step.points[0].let { hu?.drift(it, px, dd.width, dd.height) ?: it }
                 val b = step.points[1].let { hu?.drift(it, px * 2, dd.width, dd.height) ?: it }
-                val ms = hu?.vary(step.ms ?: 300L) ?: (step.ms ?: 300L)
+                // xl29: a short-video pager turns the page on finger speed; a slow swipe springs back.
+                val asked = hu?.vary(step.ms ?: 300L) ?: (step.ms ?: 300L)
+                val ms = if (isVideoPager(dd.displayId)) asked.coerceAtMost(220L) else asked
                 okOr(VScreenShell.swipe(dd.displayId, a.first, a.second, b.first, b.second, ms.toInt()))
                 pts += intArrayOf(a.first, a.second); pts += intArrayOf(b.first, b.second)
                 tr(S.vscreen_act_swiped_ms, a.first, a.second, b.first, b.second, ms) + (if (hu != null) Human.said(pause ?: 0) else "") + viaTag(actionVia)
@@ -2794,7 +2796,9 @@ private fun VScreenOffloadHandler.doAction(
                     val px = (minOf(dd.width, dd.height) * 0.02).toInt().coerceAtLeast(2)
                     val (sx, sy) = if (hu != null) hu.drift(x1 to y1, px, dd.width, dd.height) else (x1 to y1)
                     val (ex, ey) = if (hu != null) hu.drift(x2 to y2, px, dd.width, dd.height) else (x2 to y2)
-                    okOr(VScreenShell.drag(dd.displayId, sx, sy, ex, ey, hu?.vary(350L)?.toInt() ?: 350, hu?.vary(80L, 0.4)?.toInt() ?: 80))
+                    // xl29: in a short-video pager an eased drag with a still end springs back: fling instead.
+                    if (vertical && isVideoPager(dd.displayId)) okOr(VScreenShell.swipe(dd.displayId, sx, sy, ex, ey, 220))
+                    else okOr(VScreenShell.drag(dd.displayId, sx, sy, ex, ey, hu?.vary(350L)?.toInt() ?: 350, hu?.vary(80L, 0.4)?.toInt() ?: 80))
                     pts += intArrayOf(sx, sy); pts += intArrayOf(ex, ey)
                     tr(S.vscreen_act_finger_dragged, sx, sy, ex, ey) + (if (hu != null) Human.said(pause ?: 0) else "") + viaTag(actionVia)
                 }
@@ -3293,3 +3297,10 @@ internal fun noteOrigin(n: VScreenMap.Note, verNow: String?): String {
     }
     return if (parts.isEmpty()) "" else tr(S.vscreen_act_text_3, parts.joinToString("，"), parts.joinToString(", "))
 }
+
+/** xl29: apps whose feed is one full-screen video per page. */
+private val VIDEO_PAGERS = setOf("com.ss.android.ugc.aweme", "com.ss.android.ugc.aweme.lite", "com.ss.android.ugc.trill",
+    "com.zhiliaoapp.musically", "com.smile.gifmaker", "com.kuaishou.nebula")
+
+private fun isVideoPager(displayId: Int): Boolean =
+    runCatching { com.kilon.agentvscreen.core.VScreenShell.topPackage(displayId) in VIDEO_PAGERS }.getOrDefault(false)

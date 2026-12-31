@@ -1458,8 +1458,9 @@ object BackgroundOperation {
         val tStart = SystemClock.elapsedRealtime()
         // xl26: a launch takes the system focus (and closes the keyboard) on SDK33. Hand it back while the launch
         // is still running, not about a second later when it has returned.
-        val fastGuard = if (freshPage && Build.VERSION.SDK_INT == 33 && focus0?.first == 0)
-            watchFocusDuring(focus0.second, d.displayId) else null
+        // xl29: every injected touch on this screen takes the focus too, not only a launch.
+        val fastGuard = if (!isRead && Build.VERSION.SDK_INT == 33)
+            watchFocusDuring(if (focus0?.first == 0) focus0.second else -1, d.displayId) else null
         try {
             val result = Control.withPlan(plan) {
                 // The entry check for what is not a touch or a key (moving tasks, parking): input checks itself again.
@@ -1570,10 +1571,10 @@ object BackgroundOperation {
                 if (!_state.value.operating && _state.value.takeoverSessionId == null) {
                     Thread { runCatching { guardFocus(-1, d.displayId) } }.start()
                 }
-                mainHandler.postDelayed(this, 2000L)
+                mainHandler.postDelayed(this, 500L)
             }
         }
-        mainHandler.postDelayed(tick, 2000L)
+        mainHandler.postDelayed(tick, 500L)
     }
 
     private fun waitWhileTakenOver(sessionId: String, isRead: Boolean, freshPage: Boolean) {
