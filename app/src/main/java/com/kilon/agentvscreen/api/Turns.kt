@@ -28,6 +28,8 @@ object Turns {
     init {
         BackgroundOperation.describeOwner = { sid -> describe(sid) }
         BackgroundOperation.ownerFreesInMs = { sid -> leftMs(sid) }
+        BackgroundOperation.ownerRunning = { sid -> runningOf(sid) }
+        BackgroundOperation.ownerTurnKnown = { sid -> isActive(sid) }
     }
 
     /** 2.0.0-beta3 (3.8): completed command turns in [sid] so far. */
@@ -43,6 +45,9 @@ object Turns {
     fun resetTurn(sid: String) { synchronized(this) { turns.remove(sid) } }
 
     internal fun resetTurnsForTest() { synchronized(this) { turns.clear() } }
+
+    /** xl30: a command of [sid] is executing right now (not merely in its quiet window). */
+    fun runningOf(sid: String): Boolean = synchronized(this) { (active[sid]?.running ?: 0) > 0 }
 
     /** True while [sid] has an active turn (in-flight command or within its quiet window). */
     fun isActive(sid: String): Boolean = synchronized(this) { sid in active }

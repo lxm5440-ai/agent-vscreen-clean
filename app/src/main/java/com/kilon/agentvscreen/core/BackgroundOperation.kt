@@ -1078,7 +1078,25 @@ object BackgroundOperation {
         val d = acquireInner(sessionId, create, landscape, scale)
         mainHandler.removeCallbacks(idlePark)
         if (d.parked) unpark(d)?.let { _state.update { st -> st.copy(note = it) } }
+        // xl30 focus isolation: a screen that was adopted / taken over / kept across turns may have lost its
+        // no-keyboard policy; re-assert it (throttled, off-thread) and keep the focus watchdog running, not
+        // only right after creation. SDK33 has no OWN_FOCUS, so policy + watchdog is the isolation.
+        startFocusWatchdog()
+        reassertImePolicy(d.displayId)
         return d
+    }
+
+    private val imeAssertAt = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    private fun reassertImePolicy(displayId: Int) {
+        val now = SystemClock.elapsedRealtime()
+        val last = imeAssertAt[displayId] ?: 0L
+        if (now - last < 30_000L) return
+        imeAssertAt[displayId] = now
+        Thread {
+            val ime = runCatching { VScreenShell.hideImeOn(ctx(), displayId) }.getOrNull()
+            if (ime != null && !ime.ok) AppLogger.warning(TAG, "ime re-assert: " + ime.message)
+            com.kilon.agentvscreen.host.EventLog.ime("reassert hideIme display=$displayId ok=${ime?.ok}")
+        }.apply { isDaemon = true; name = "avs-ime-assert" }.start()
     }
 
     private fun acquireInner(sessionId: String?, create: Boolean, landscape: Boolean?, scale: Double): VScreenDisplay {
@@ -1087,7 +1105,7 @@ object BackgroundOperation {
         return acquireOwned(sid, create, landscape, scale).also { com.kilon.agentvscreen.host.Needs.got(sid) }
     }
 
-    private fun acquireOwned(sid: String, create: Boolean, landscape: Boolean?, scale: Double): VScreenDisplay {
+    private fun acquireOwned(sid: String, create: Boolean, landscape: Boolean?, scale: Double, preempted: Boolean = false): VScreenDisplay {
         if (com.kilon.agentvscreen.host.ThermalGuard.locked) com.kilon.agentvscreen.host.ThermalGuard.throwStopped()
         val s0 = _state.value
         if (!s0.enabled) throw ActionError("DISABLED", tr(S.background_operation_the_user_turned_off_the))
@@ -1101,6 +1119,7 @@ object BackgroundOperation {
                 throw ActionError("NOT_CONNECTED", tr(S.background_operation_background_connection_failed_it_will, after.connectionError))
             }
         }
+        var preemptOwner: String? = null
         synchronized(lock) {
             if (com.kilon.agentvscreen.host.ThermalGuard.locked) com.kilon.agentvscreen.host.ThermalGuard.throwStopped()
             val cur = display
@@ -1115,8 +1134,23 @@ object BackgroundOperation {
                     VScreenAwake.reconcile(tr(S.background_operation_resume_display))
                     return cur
                 }
-                val ownerBusy = s.ownerSessionId != null && s.ownerSessionId != sid && tasks.containsKey(s.ownerSessionId)
-                if (ownerBusy) throw busy(s.ownerSessionId, sid)
+                val owner = s.ownerSessionId
+                if (owner != null && owner != sid && tasks.containsKey(owner)) {
+                    // xl30 lease: a quiet owner yields to the same principal's new session (or when its lease
+                    // is stale); only a running command, a different principal, or the user holding it is BUSY.
+                    val decision = SessionLease.decide(
+                        owner = owner, sid = sid, ownerInTurn = true,
+                        ownerRunning = ownerRunning(owner), ownerTurnKnown = ownerTurnKnown(owner),
+                        samePrincipal = com.kilon.agentvscreen.api.Agents.ofSession(owner) ==
+                            com.kilon.agentvscreen.api.Agents.ofSession(sid),
+                        userHolding = s.takeoverSessionId != null || ManualScreen.isManual(owner),
+                    )
+                    if (decision != SessionLease.Decision.PREEMPT_QUIET || preempted) throw busy(owner, sid)
+                    // End the quiet owner's turn outside the lock, then retry: the screen (page kept) is idle
+                    // and this session adopts it below. One preemption per acquire, never a loop.
+                    preemptOwner = owner
+                }
+                if (preemptOwner != null) return@synchronized
                 // 1.4.2-beta4: the user still holds the screen of a turn that ended: it is not idle, nobody takes it.
                 if (!TakeoverRules.mayAdoptIdle(s.takeoverSessionId, sid)) throw ActionError("USER_TAKEOVER",
                     tr(S.background_operation_the_user_is_controlling_the_3, s.ownerSessionId ?: "?"))
@@ -1133,6 +1167,12 @@ object BackgroundOperation {
                 AppLogger.info(TAG, "session $sid took over idle display ${cur.displayId} from $prev")
                 return cur
             }
+        }
+        preemptOwner?.let { old ->
+            AppLogger.info(TAG, "xl30 lease: $sid preempts quiet owner $old (same principal or stale lease)")
+            com.kilon.agentvscreen.host.EventLog.focus("lease preempt old=$old new=$sid")
+            com.kilon.agentvscreen.api.Turns.forceFinish(old)
+            return acquireOwned(sid, create, landscape, scale, preempted = true)
         }
         synchronized(lock) {
             if (com.kilon.agentvscreen.host.ThermalGuard.locked) com.kilon.agentvscreen.host.ThermalGuard.throwStopped()
@@ -1330,6 +1370,10 @@ object BackgroundOperation {
     @Volatile var describeOwner: (String) -> String = { "" }
     /** Set by the transport: milliseconds until the owner's turn ends by itself (null = it is running a command). */
     @Volatile var ownerFreesInMs: (String) -> Long? = { null }
+    /** xl30 lease: set by the transport: the owner has a command executing right now. */
+    @Volatile var ownerRunning: (String) -> Boolean = { false }
+    /** xl30 lease: set by the transport: the owner still has a live turn record. */
+    @Volatile var ownerTurnKnown: (String) -> Boolean = { true }
 
     /** 1.1: BUSY says who owns the screen, when it will be free by itself, and how the owner frees it now. */
     private fun busy(owner: String?, sid: String): ActionError = com.kilon.agentvscreen.host.Needs.refused(sid, owner).let { busyError(owner) }

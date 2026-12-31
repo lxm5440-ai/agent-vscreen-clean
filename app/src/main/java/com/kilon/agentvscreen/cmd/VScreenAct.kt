@@ -3060,7 +3060,10 @@ internal fun VScreenOffloadHandler.act(sid: String?, args: OffloadArgs): NativeO
     // handoff park: the app the session works on is on the parking display, so this stretch would act on the wrong
     // page (or on nothing). Refused here, before the screen is read, with the way out (handoff unpark).
     BackgroundOperation.requireNotParked(s)
-    val d = BackgroundOperation.acquire(s, create = false)
+    // xl30: act before any launch (swipe first, or "launch <pkg>" written as an act step) used to die with
+    // NO_SCREEN and loop. With real steps, build the screen first; the reply then shows the page (or no app
+    // yet) and the agent launches next instead of retrying the same failing act.
+    val d = BackgroundOperation.acquire(s, create = steps.isNotEmpty())
     VScreenPerception.ensure(d)
     // 3.12: read lastReturn[sid] BEFORE fourBlocks overwrites it.
     val prevReturnAt = synchronized(VScreenOffloadHandler.lastReturn) { VScreenOffloadHandler.lastReturn[memoryOf(s)] }
